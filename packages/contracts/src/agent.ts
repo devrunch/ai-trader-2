@@ -89,8 +89,16 @@ export const TradePlanSchema = z.strictObject({
   orderCard: ActionCardSchema.nullable(),
   /** What the server found on real bars before showing the plan; null when there were too few bars to judge. */
   checks: z.strictObject({ dailyTrend: z.enum(['up', 'down', 'flat']), hourlyTrend: z.enum(['up', 'down', 'flat']), againstTrend: z.boolean(), stopAtr: z.number() }).nullable().optional(),
+  /** How the closest setup with enough graded plans has done; null when no setup has enough yet. */
+  trackRecord: z.strictObject({ basis: z.string(), entered: z.number().int(), winRate: z.number().nullable(), avgR: z.number().nullable() }).nullable().optional(),
 });
 export type TradePlanDto = z.infer<typeof TradePlanSchema>;
+const TallySchema = z.strictObject({ plans: z.number().int(), entered: z.number().int(), wins: z.number().int(), winRate: z.number().nullable(), avgR: z.number().nullable(), totalR: z.number() });
+const KeyedTallies = z.array(TallySchema.extend({ key: z.string() }));
+/** The assistant's graded trade plans over the last `days`, split by setup. */
+export const TrackRecordSchema = z.strictObject({ days: z.number().int(), overall: TallySchema, bySource: KeyedTallies, byMarket: KeyedTallies, bySkill: KeyedTallies,
+  byTrend: KeyedTallies, byChecks: KeyedTallies, byConfidence: KeyedTallies });
+export type TrackRecordDto = z.infer<typeof TrackRecordSchema>;
 /** Apply with the fields as the user edited them; the kind cannot change. */
 export const ActionApplyRequestSchema = z.strictObject({ action: AgentActionSchema.optional() });
 

@@ -11,7 +11,7 @@ export const TOOL_GROUPS = {
   'news-deep': ['getSentiment', 'getCrowd', 'watchNews'],
   execution: ['placePaperOrder', 'cancelPaperOrder', 'closePaperPosition', 'createAlert', 'scheduleTask', 'watchMove', 'listTasks', 'cancelTask'],
   chart: ['proposeChartAction', 'proposeDrawing', 'proposePineScript', 'showCustomView'],
-  strategies: ['runBacktest', 'saveStrategy'],
+  strategies: ['runBacktest', 'saveStrategy', 'getTrackRecord'],
   research: ['getFundamentals', 'getDepth', 'webSearch'],
   options: ['getOptionChain', 'getOptionsSummary'],
 } as const;
@@ -21,7 +21,7 @@ const GROUP_NAMES = Object.keys(TOOL_GROUPS) as [ToolGroup, ...ToolGroup[]];
 const GROUP_PURPOSE: Record<ToolGroup, string> = {
   screening: 'scan a market or index for candidates, watchlists', events: 'how an instrument reacted to past releases, watch a release',
   'news-deep': 'news sentiment, crowd chatter, watch the news', execution: 'paper orders, alerts, promises to act later',
-  chart: 'chart indicators, drawings, Pine scripts, a custom-drawn view', strategies: 'backtests and saved strategies', research: 'fundamentals, order book, web search',
+  chart: 'chart indicators, drawings, Pine scripts, a custom-drawn view', strategies: 'backtests, saved strategies and how your own graded trade plans have done', research: 'fundamentals, order book, web search',
   options: 'India F&O option chain, put-call ratio, max pain, open-interest build-ups',
 };
 

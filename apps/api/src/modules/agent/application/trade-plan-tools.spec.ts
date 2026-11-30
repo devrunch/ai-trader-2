@@ -1,6 +1,6 @@
 import type { ActionCardDto, AgentAction } from '@aitrader/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { buildTradePlanTools } from './trade-plan-tools';
+import { buildPlan, buildTradePlanTools } from './trade-plan-tools';
 
 const ctx = { userId: 'u1', conversationId: 'c1', turnId: 't1' };
 const deps = { limiter: { take: () => Promise.resolve(true) }, audit: () => undefined };
@@ -62,5 +62,31 @@ describe('presentTradePlan', () => {
     const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 1_000_000, currency: 'INR' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d',
       check: () => Promise.reject(new Error('provider down')) }, deps);
     expect(await tool?.call(ctx, input)).toMatchObject({ ok: true, data: { checks: null, confidence: 0.65 } });
+  });
+
+  it('refuses a setup that has lost clearly over many graded plans, saying which and by how much', async () => {
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const verdict = vi.fn().mockResolvedValue({ basis: 'NSE:RELIANCE plans with the trend', tally: { plans: 24, entered: 22, wins: 5, winRate: 0.23, avgR: -0.41, totalR: -9 }, weak: true, refuse: true });
+    const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 1_000_000, currency: 'INR' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d', verdict }, deps);
+    const result = await tool?.call(ctx, input);
+    expect(result).toMatchObject({ ok: false });
+    expect(JSON.stringify(result)).toContain('NSE:RELIANCE plans with the trend lost over 22 graded plans (win rate 23%, average -0.41R)');
+    expect(propose).not.toHaveBeenCalled();
+  });
+
+  it('caps the confidence of a setup that loses on average and shows its record', async () => {
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const verdict = vi.fn().mockResolvedValue({ basis: 'the orb skill', tally: { plans: 12, entered: 11, wins: 4, winRate: 0.36, avgR: -0.12, totalR: -1.3 }, weak: true, refuse: false });
+    const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 1_000_000, currency: 'INR' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d', verdict }, deps);
+    expect(await tool?.call(ctx, { ...input, skill: 'orb' })).toMatchObject({ ok: true, data: { confidence: 0.35, trackRecord: { basis: 'the orb skill', entered: 11, winRate: 0.36, avgR: -0.12 } } });
+    expect(verdict).toHaveBeenCalledWith({ symbol: 'NSE:RELIANCE', skill: 'orb', againstTrend: null });
+  });
+
+  it('does not judge a time-machine replay by the record it helps build', async () => {
+    const verdict = vi.fn();
+    const plan = await buildPlan({ account: () => Promise.resolve({ initialCash: 1_000_000, currency: 'INR' }), propose: vi.fn().mockResolvedValue(null), id: () => 'x', verdict }, 'u1',
+      { ...input, side: 'buy', interval: '5', horizon: 'intraday' }, { id: '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d', at: 0, source: 'replay' });
+    expect(verdict).not.toHaveBeenCalled();
+    expect(plan.trackRecord).toBeNull();
   });
 });

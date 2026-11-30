@@ -1,6 +1,7 @@
 import { TradePlanInputSchema, type ActionCardDto, type AgentAction, type TradePlanDto, type TradePlanInput } from '@aitrader/contracts';
 import { ValidationError } from '../../../shared/errors';
 import { COUNTER_TREND_CONFIDENCE, type PlanCheck } from '../domain/plan-checks';
+import type { SetupVerdict } from '../domain/track-record';
 import { planGeometry, planSize } from '../domain/trade-plan';
 import type { PlanOrigin } from './plan-tracker';
 import { guardedTool, type GuardDeps, type GuardedTool } from './guarded-tool';
@@ -11,11 +12,16 @@ export interface TradePlanDeps {
   id(): string;
   /** Stop width and trend checked on real bars up to `at` (default now); null when they cannot be read (the plan is then shown unchecked). */
   check?: (input: TradePlanInput, at?: number) => Promise<PlanCheck | null>;
+  /** The graded record of the closest matching setup; null when none has enough plans yet. */
+  verdict?: (setup: { symbol: string; skill: string | null; againstTrend: boolean | null }) => Promise<SetupVerdict | null>;
   /** Stores the plan for grading from the moment it was made. */
   record?: (userId: string, plan: TradePlanDto, check: PlanCheck | null, origin?: PlanOrigin) => Promise<void>;
 }
 
 const INDIA = new Set(['NSE', 'BSE', 'NFO', 'BFO', 'MCX', 'CDS']);
+/** Confidence cap for a setup whose graded plans lose on average. */
+const WEAK_SETUP_CONFIDENCE = 0.35;
+const pct = (n: number | null): string => (n === null ? 'n/a' : `${String(Math.round(n * 100))}%`);
 
 /**
  * Trade ideas as an interactive card (the user sees levels on a ladder, can draw them, set alerts and place the paper order).
@@ -28,7 +34,8 @@ export function buildTradePlanTools(d: TradePlanDeps, deps: GuardDeps): Array<Gu
       + 'and attaches a paper order the user can confirm. Use it whenever you give entry/stop/target levels. An index cannot be traded: for NIFTY, BANKNIFTY and the like '
       + 'plan on its front-month future (NSE:NIFTY1!, NSE:BANKNIFTY1!) with levels from the chart of that future; the order is placed in whole lots. '
       + 'The server refuses a stop wider than 2.5x ATR(14) of the plan\'s timeframe or tighter than 0.3x, and caps confidence at 0.45 for a trade against both '
-      + 'the daily and hourly trend; when it says againstTrend, tell the user plainly that the trade goes against the trend. Every plan is graded against the market afterwards.',
+      + 'the daily and hourly trend; when it says againstTrend, tell the user plainly that the trade goes against the trend. Every plan is graded against the market afterwards: '
+      + 'a setup whose graded plans lose on average is capped at 0.35 confidence (say so, with its trackRecord), and one that lost clearly over 20+ plans is refused.',
     input: TradePlanInputSchema,
     run: (input, ctx) => buildPlan(d, ctx.userId, input) }, deps)];
 }
@@ -39,7 +46,13 @@ export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePl
   if (!geometry.ok) throw new ValidationError(`Trade plan levels do not fit: ${geometry.reason}`);
   const check = d.check ? await d.check(asked, origin?.at).catch(() => null) : null;
   if (check?.problem) throw new ValidationError(`Trade plan not shown: ${check.problem}`);
-  const input = check?.againstTrend ? { ...asked, confidence: Math.min(asked.confidence, COUNTER_TREND_CONFIDENCE) } : asked;
+  const verdict = d.verdict && origin?.source !== 'replay' ? await d.verdict({ symbol: asked.symbol, skill: asked.skill ?? null, againstTrend: check?.againstTrend ?? null }).catch(() => null) : null;
+  if (verdict?.refuse) {
+    throw new ValidationError(`Trade plan not shown: ${verdict.basis} lost over ${String(verdict.tally.entered)} graded plans (win rate ${pct(verdict.tally.winRate)}, `
+      + `average ${String(verdict.tally.avgR)}R); look for a different setup or timeframe`);
+  }
+  const cap = Math.min(check?.againstTrend ? COUNTER_TREND_CONFIDENCE : 1, verdict?.weak ? WEAK_SETUP_CONFIDENCE : 1);
+  const input = cap < asked.confidence ? { ...asked, confidence: cap } : asked;
   const account = await d.account(userId, input.symbol).catch(() => null);
   const size = account ? planSize(account.initialCash, geometry.riskPerUnit) : null;
   const exchange = input.symbol.split(':')[0] ?? '';
@@ -48,7 +61,8 @@ export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePl
     quantity: size.quantity, limitPrice: input.entry, stopLoss: input.stopLoss, target: input.targets[0], rationale: input.rationale.slice(0, 500), clientOrderId: null }).catch(() => null) : null;
   const plan: TradePlanDto = { ...input, id: origin?.id ?? d.id(), riskPerUnit: geometry.riskPerUnit, rewards: geometry.rewards,
     sizing: size && account ? { ...size, currency: account.currency } : null, orderCard,
-    checks: check ? { dailyTrend: check.daily, hourlyTrend: check.hourly, againstTrend: check.againstTrend, stopAtr: check.stopAtr } : null };
+    checks: check ? { dailyTrend: check.daily, hourlyTrend: check.hourly, againstTrend: check.againstTrend, stopAtr: check.stopAtr } : null,
+    trackRecord: verdict ? { basis: verdict.basis, entered: verdict.tally.entered, winRate: verdict.tally.winRate, avgR: verdict.tally.avgR } : null };
   await d.record?.(userId, plan, check, origin).catch(() => undefined);
   return plan;
 }

@@ -1,13 +1,19 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 import { withTimeout } from '@aitrader/resilience';
 import type { Database } from '../../../shared/database';
 import { agentPlanOutcomes } from '../../../shared/database/schema';
 import type { PlanGrade, PlanStatus } from '../domain/plan-grade';
 import type { PlanOutcomeStore, PlanRecord } from '../application/plan-tracker';
+import type { GradedPlanStore } from '../application/plan-track-record';
+import type { GradedPlan } from '../domain/track-record';
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 
-export class DrizzlePlanOutcomeStore implements PlanOutcomeStore {
+const GRADED = ['target', 'stop', 'timeout', 'expired'] as const;
+const GRADED_LIMIT = 20_000;
+const isGraded = (s: string): s is GradedPlan['status'] => (GRADED as readonly string[]).includes(s);
+
+export class DrizzlePlanOutcomeStore implements PlanOutcomeStore, GradedPlanStore {
   constructor(private readonly db: Database) {}
 
   async record(plan: PlanRecord): Promise<void> {
@@ -27,5 +33,12 @@ export class DrizzlePlanOutcomeStore implements PlanOutcomeStore {
   async saveGrade(id: string, grade: PlanGrade): Promise<void> {
     await withTimeout(() => this.db.update(agentPlanOutcomes).set({ status: grade.status, enteredAt: iso(grade.enteredAt), exitedAt: iso(grade.exitedAt),
       exitPrice: grade.exitPrice, r: grade.r, updatedAt: new Date().toISOString() }).where(eq(agentPlanOutcomes.id, id)), 5000);
+  }
+
+  async graded(since: number): Promise<GradedPlan[]> {
+    const o = agentPlanOutcomes;
+    const rows = await withTimeout(() => this.db.select({ symbol: o.symbol, skill: o.skill, againstTrend: o.againstTrend, confidence: o.confidence, status: o.status, r: o.r,
+      blocked: o.blocked, source: o.source }).from(o).where(and(inArray(o.status, [...GRADED]), gte(o.createdAt, new Date(since).toISOString()))).limit(GRADED_LIMIT), 10_000);
+    return rows.flatMap(r => (isGraded(r.status) ? [{ ...r, status: r.status }] : []));
   }
 }
