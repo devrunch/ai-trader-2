@@ -87,6 +87,8 @@ export const TradePlanSchema = z.strictObject({
   sizing: z.strictObject({ quantity: z.number().int().positive(), riskAmount: z.number().positive(), riskPct: z.number().positive(), currency: z.string() }).nullable(),
   /** The paper order to place this plan, as a card the user confirms; null when no size fits the risk budget. */
   orderCard: ActionCardSchema.nullable(),
+  /** What the server found on real bars before showing the plan; null when there were too few bars to judge. */
+  checks: z.strictObject({ dailyTrend: z.enum(['up', 'down', 'flat']), hourlyTrend: z.enum(['up', 'down', 'flat']), againstTrend: z.boolean(), stopAtr: z.number() }).nullable().optional(),
 });
 export type TradePlanDto = z.infer<typeof TradePlanSchema>;
 /** Apply with the fields as the user edited them; the kind cannot change. */

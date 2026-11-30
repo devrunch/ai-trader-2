@@ -181,3 +181,29 @@ export const agentDataGaps = pgTable('agent_data_gaps', {
   firstSeen: timestamp('first_seen', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   lastSeen: timestamp('last_seen', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.tool, t.subject, t.reason] })]);
+
+/** Every trade plan the assistant showed, graded against the bars that followed: the track record it learns from. */
+export const agentPlanOutcomes = pgTable('agent_plan_outcomes', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  symbol: text('symbol').notNull(),
+  interval: text('interval').notNull(),
+  side: text('side').notNull(),
+  entry: doublePrecision('entry').notNull(),
+  stopLoss: doublePrecision('stop_loss').notNull(),
+  target: doublePrecision('target').notNull(),
+  horizon: text('horizon').notNull(),
+  confidence: doublePrecision('confidence').notNull(),
+  skill: text('skill'),
+  dailyTrend: text('daily_trend'),
+  hourlyTrend: text('hourly_trend'),
+  againstTrend: boolean('against_trend'),
+  stopAtr: doublePrecision('stop_atr'),
+  status: text('status').notNull().default('pending'),
+  enteredAt: timestamp('entered_at', { withTimezone: true, mode: 'string' }),
+  exitedAt: timestamp('exited_at', { withTimezone: true, mode: 'string' }),
+  exitPrice: doublePrecision('exit_price'),
+  r: doublePrecision('r'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+}, t => [index('agent_plan_outcomes_open').on(t.status, t.createdAt), index('agent_plan_outcomes_user').on(t.userId, t.createdAt)]);

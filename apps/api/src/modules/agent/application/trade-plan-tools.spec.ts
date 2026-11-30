@@ -36,4 +36,31 @@ describe('presentTradePlan', () => {
     expect(result).toMatchObject({ ok: true, data: { sizing: null, orderCard: null } });
     expect(propose).not.toHaveBeenCalled();
   });
+
+  it('refuses a stop the server finds too wide on real bars, saying how far it may be', async () => {
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const check = vi.fn().mockResolvedValue({ atr: 4, stopAtr: 2.75, daily: 'up', hourly: 'up', againstTrend: true, problem: 'the stop is 2.75x ATR(14) on the 15 chart; keep it within 2.5x (at most 10 from entry) or use a higher timeframe' });
+    const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 100_000, currency: 'USD' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d', check }, deps);
+    const result = await tool?.call(ctx, { ...input, symbol: 'OANDA:XAUUSD', interval: '15', side: 'sell', entry: 3564, stopLoss: 3575, targets: [3547.5], confidence: 0.6 });
+    expect(result).toMatchObject({ ok: false });
+    expect(JSON.stringify(result)).toContain('keep it within 2.5x (at most 10 from entry)');
+    expect(propose).not.toHaveBeenCalled();
+  });
+
+  it('caps the confidence of a trade against the daily and hourly trend, reports the checks and records the plan for grading', async () => {
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const check = vi.fn().mockResolvedValue({ atr: 4, stopAtr: 1.5, daily: 'up', hourly: 'up', againstTrend: true, problem: null });
+    const record = vi.fn().mockResolvedValue(undefined);
+    const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 100_000, currency: 'USD' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d', check, record }, deps);
+    const result = await tool?.call(ctx, { ...input, symbol: 'OANDA:XAUUSD', interval: '15', side: 'sell', entry: 3564, stopLoss: 3570, targets: [3552], confidence: 0.6 });
+    expect(result).toMatchObject({ ok: true, data: { confidence: 0.45, checks: { dailyTrend: 'up', hourlyTrend: 'up', againstTrend: true, stopAtr: 1.5 } } });
+    expect(record).toHaveBeenCalledWith('u1', expect.objectContaining({ symbol: 'OANDA:XAUUSD', confidence: 0.45 }), expect.objectContaining({ againstTrend: true }));
+  });
+
+  it('still shows the plan when the bars for the checks cannot be read', async () => {
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 1_000_000, currency: 'INR' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d',
+      check: () => Promise.reject(new Error('provider down')) }, deps);
+    expect(await tool?.call(ctx, input)).toMatchObject({ ok: true, data: { checks: null, confidence: 0.65 } });
+  });
 });

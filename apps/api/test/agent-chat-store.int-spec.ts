@@ -8,6 +8,7 @@ import { NotFoundError } from '../src/shared/errors';
 import { DrizzleThreadStore, DrizzleTurnStore } from '../src/modules/agent/infrastructure/drizzle-chat.stores';
 import { DrizzleActionStore } from '../src/modules/agent/infrastructure/drizzle-action.store';
 import { DrizzleTaskStore } from '../src/modules/agent/infrastructure/drizzle-task.store';
+import { DrizzlePlanOutcomeStore } from '../src/modules/agent/infrastructure/drizzle-plan-outcome.store';
 import { TASKS_THREAD_TITLE, taskThreadId } from '../src/modules/agent/application/task-thread';
 import { startPostgres } from './support/containers';
 
@@ -97,6 +98,16 @@ describe('agent chat stores (FR-AG-9, turn records)', () => {
     await threads.ensure(alice, threadId, TASKS_THREAD_TITLE);
     await tasks.create({ ...base, id: randomUUID(), threadId });
     expect((await threads.list(alice)).find(t => t.id === threadId)?.title).toBe('Tasks');
+  });
+
+  it('trade plans are stored once, listed while ungraded, and leave the list once graded', async () => {
+    const plans = new DrizzlePlanOutcomeStore(drizzle(pool, { schema }));
+    const plan = { id: randomUUID(), userId: alice, symbol: 'OANDA:XAUUSD', interval: '15', side: 'sell' as const, entry: 3564, stopLoss: 3575, target: 3547.5,
+      horizon: 'intraday' as const, confidence: 0.45, skill: null, createdAt: Date.parse('2026-11-26T07:50:00Z'), dailyTrend: 'up', hourlyTrend: 'up', againstTrend: true, stopAtr: 2.2 };
+    await plans.record(plan); await plans.record(plan);
+    expect((await plans.ungraded(10)).filter(p => p.id === plan.id)).toEqual([{ ...plan, status: 'pending' }]);
+    await plans.saveGrade(plan.id, { status: 'stop', enteredAt: plan.createdAt + 900_000, exitedAt: plan.createdAt + 1_800_000, exitPrice: 3575, r: -1 });
+    expect((await plans.ungraded(10)).some(p => p.id === plan.id)).toBe(false);
   });
 
   it('background tasks round-trip, list per owner, and only active ones are picked up', async () => {
