@@ -191,6 +191,20 @@ describe('TradingDesk', () => {
     expect(run.trail.reports.technical).toEqual({ skipped: 'no bars before the as-of time' });
   });
 
+  it('decides nothing and calls no model when the newest bar is more than 3 days older than the as-of time', async () => {
+    const { desk, calls } = setup({ snapshot: { intraday: [bar(asOf - 73 * 3_600_000)] } });
+    const run = await desk.run('u1', { symbol: 'NSE:NIFTY1!', asOf, rounds: 1 }, signal);
+    expect(calls).toEqual([]);
+    expect(run).toMatchObject({ status: 'error', tokens: 0, decision: { action: 'HOLD' } });
+    expect(run.error).toMatch(/^the newest price bar before the as-of time is from .+, more than 3 days earlier/);
+  });
+
+  it('still decides on bars from the last session before a weekend', async () => {
+    const { desk, calls } = setup({ snapshot: { intraday: [bar(asOf - 67 * 3_600_000)] } });
+    expect((await desk.run('u1', { symbol: 'NSE:NIFTY1!', asOf, rounds: 1 }, signal)).status).toBe('done');
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
   it('refuses a future as-of time and enforces the daily run cap', async () => {
     const { desk } = setup();
     await expect(desk.run('u1', { symbol: 'NSE:INFY', asOf: asOf + 3_600_000, rounds: 1 }, signal)).rejects.toThrow('future');

@@ -32,6 +32,14 @@ function holdDecision(reason: string): DeskDecision {
   return { action: 'HOLD', confidence: 0, entry: null, stopLoss: null, target: null, quantity: null, skill: null, summary: reason, vetoed: false, vetoReasons: [] };
 }
 
+/** A gap in stored bars (a missing feed, a contract with no history) repeats the same old prices for every as-of time; deciding on them wastes the run. */
+const STALE_BARS_MS = 72 * 3_600_000;
+function staleBars(s: DeskSnapshot): string | null {
+  const newest = s.intraday.at(-1)?.time;
+  if (newest === undefined || s.asOf - newest <= STALE_BARS_MS) return null;
+  return `the newest price bar before the as-of time is from ${new Date(newest).toISOString()}, more than 3 days earlier; the desk does not decide on stale prices`;
+}
+
 /**
  * The trading desk (the TradingAgents pattern, re-implemented on this app's own tools): analysts, a bull/bear debate, a trader, a risk manager.
  * All data comes through `DeskData` at one `asOf`, so a replay of a past date sees only what existed then. The size is computed by code, never by the model.
@@ -78,6 +86,14 @@ export class TradingDesk {
     };
     // Each finished step is saved, so the page shows the run filling in.
     const progress = () => this.store.update(userId, run).catch(() => undefined);
+    const stale = staleBars(snapshot);
+    if (stale) {
+      run.status = 'error';
+      run.error = stale;
+      run.decision = holdDecision(`No decision: ${stale}.`);
+      await this.store.update(userId, run);
+      return run;
+    }
     try {
       run.decision = await this.deliberate(run.symbol, snapshot, rounds, call, run.trail, await this.env.cash(userId, run.symbol), progress);
       run.status = 'done';
