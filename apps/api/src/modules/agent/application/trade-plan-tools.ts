@@ -2,16 +2,17 @@ import { TradePlanInputSchema, type ActionCardDto, type AgentAction, type TradeP
 import { ValidationError } from '../../../shared/errors';
 import { COUNTER_TREND_CONFIDENCE, type PlanCheck } from '../domain/plan-checks';
 import { planGeometry, planSize } from '../domain/trade-plan';
+import type { PlanOrigin } from './plan-tracker';
 import { guardedTool, type GuardDeps, type GuardedTool } from './guarded-tool';
 
 export interface TradePlanDeps {
   account(userId: string, symbol: string): Promise<{ initialCash: number; currency: string }>;
   propose(userId: string, action: AgentAction): Promise<ActionCardDto>;
   id(): string;
-  /** Stop width and trend checked on real bars; null when they cannot be read (the plan is then shown unchecked). */
-  check?: (input: TradePlanInput) => Promise<PlanCheck | null>;
-  /** Stores the plan for grading. */
-  record?: (userId: string, plan: TradePlanDto, check: PlanCheck | null) => Promise<void>;
+  /** Stop width and trend checked on real bars up to `at` (default now); null when they cannot be read (the plan is then shown unchecked). */
+  check?: (input: TradePlanInput, at?: number) => Promise<PlanCheck | null>;
+  /** Stores the plan for grading from the moment it was made. */
+  record?: (userId: string, plan: TradePlanDto, check: PlanCheck | null, origin?: PlanOrigin) => Promise<void>;
 }
 
 const INDIA = new Set(['NSE', 'BSE', 'NFO', 'BFO', 'MCX', 'CDS']);
@@ -32,11 +33,11 @@ export function buildTradePlanTools(d: TradePlanDeps, deps: GuardDeps): Array<Gu
     run: (input, ctx) => buildPlan(d, ctx.userId, input) }, deps)];
 }
 
-/** Checks the levels, sizes at 0.5% risk and attaches the paper order card; shared with the desk tool. */
-export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePlanInput): Promise<TradePlanDto> {
+/** Checks the levels, sizes at 0.5% risk and attaches the paper order card; shared with the desk tool, which passes the desk run as the plan's origin. */
+export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePlanInput, origin?: PlanOrigin): Promise<TradePlanDto> {
   const geometry = planGeometry(asked);
   if (!geometry.ok) throw new ValidationError(`Trade plan levels do not fit: ${geometry.reason}`);
-  const check = d.check ? await d.check(asked).catch(() => null) : null;
+  const check = d.check ? await d.check(asked, origin?.at).catch(() => null) : null;
   if (check?.problem) throw new ValidationError(`Trade plan not shown: ${check.problem}`);
   const input = check?.againstTrend ? { ...asked, confidence: Math.min(asked.confidence, COUNTER_TREND_CONFIDENCE) } : asked;
   const account = await d.account(userId, input.symbol).catch(() => null);
@@ -45,9 +46,9 @@ export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePl
   const product = INDIA.has(exchange) && input.horizon !== 'intraday' ? 'CNC' : 'MIS';
   const orderCard = size ? await d.propose(userId, { kind: 'place-order', symbol: input.symbol, side: input.side, type: 'limit', product,
     quantity: size.quantity, limitPrice: input.entry, stopLoss: input.stopLoss, target: input.targets[0], rationale: input.rationale.slice(0, 500), clientOrderId: null }).catch(() => null) : null;
-  const plan: TradePlanDto = { ...input, id: d.id(), riskPerUnit: geometry.riskPerUnit, rewards: geometry.rewards,
+  const plan: TradePlanDto = { ...input, id: origin?.id ?? d.id(), riskPerUnit: geometry.riskPerUnit, rewards: geometry.rewards,
     sizing: size && account ? { ...size, currency: account.currency } : null, orderCard,
     checks: check ? { dailyTrend: check.daily, hourlyTrend: check.hourly, againstTrend: check.againstTrend, stopAtr: check.stopAtr } : null };
-  await d.record?.(userId, plan, check).catch(() => undefined);
+  await d.record?.(userId, plan, check, origin).catch(() => undefined);
   return plan;
 }

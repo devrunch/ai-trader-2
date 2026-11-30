@@ -9,6 +9,7 @@ import { DrizzleThreadStore, DrizzleTurnStore } from '../src/modules/agent/infra
 import { DrizzleActionStore } from '../src/modules/agent/infrastructure/drizzle-action.store';
 import { DrizzleTaskStore } from '../src/modules/agent/infrastructure/drizzle-task.store';
 import { DrizzlePlanOutcomeStore } from '../src/modules/agent/infrastructure/drizzle-plan-outcome.store';
+import { DrizzlePlanHistory } from '../src/modules/agent/infrastructure/drizzle-plan-history';
 import { TASKS_THREAD_TITLE, taskThreadId } from '../src/modules/agent/application/task-thread';
 import { startPostgres } from './support/containers';
 
@@ -103,11 +104,41 @@ describe('agent chat stores (FR-AG-9, turn records)', () => {
   it('trade plans are stored once, listed while ungraded, and leave the list once graded', async () => {
     const plans = new DrizzlePlanOutcomeStore(drizzle(pool, { schema }));
     const plan = { id: randomUUID(), userId: alice, symbol: 'OANDA:XAUUSD', interval: '15', side: 'sell' as const, entry: 3564, stopLoss: 3575, target: 3547.5,
-      horizon: 'intraday' as const, confidence: 0.45, skill: null, createdAt: Date.parse('2026-11-26T07:50:00Z'), dailyTrend: 'up', hourlyTrend: 'up', againstTrend: true, stopAtr: 2.2 };
+      horizon: 'intraday' as const, confidence: 0.45, skill: null, createdAt: Date.parse('2026-11-26T07:50:00Z'), dailyTrend: 'up', hourlyTrend: 'up', againstTrend: true, stopAtr: 2.2,
+      source: 'chat' as const, blocked: null };
     await plans.record(plan); await plans.record(plan);
     expect((await plans.ungraded(10)).filter(p => p.id === plan.id)).toEqual([{ ...plan, status: 'pending' }]);
     await plans.saveGrade(plan.id, { status: 'stop', enteredAt: plan.createdAt + 900_000, exitedAt: plan.createdAt + 1_800_000, exitPrice: 3575, r: -1 });
     expect((await plans.ungraded(10)).some(p => p.id === plan.id)).toBe(false);
+  });
+
+  it('history lists unrecorded desk BUY/SELL decisions with full levels, and chat plans at their order card time', async () => {
+    const db = drizzle(pool, { schema });
+    const history = new DrizzlePlanHistory(db);
+    const decision = { action: 'SELL', confidence: 0.6, entry: 3564, stopLoss: 3575, target: 3547.5, quantity: 1, skill: null, summary: 'retest', vetoed: false, vetoReasons: [] };
+    const desk = async (over: Record<string, unknown>, asOf: string) => {
+      const id = randomUUID();
+      await pool.query(`INSERT INTO desk_runs (id, user_id, symbol, as_of, live, created_at, status, decision, trail, tokens, calls)
+        VALUES ($1, $2, 'OANDA:XAUUSD', $3, false, now(), 'done', $4, '{}', 1, 1)`, [id, bob, asOf, JSON.stringify({ ...decision, ...over })]);
+      return id;
+    };
+    const good = await desk({}, '2026-11-20T05:00:00Z');
+    await desk({ vetoed: true }, '2026-11-20T06:00:00Z');
+    await desk({ action: 'HOLD', entry: null, stopLoss: null, target: null }, '2026-11-20T07:00:00Z');
+    await desk({ stopLoss: 3550 }, '2026-11-20T08:00:00Z');
+    const recorded = await desk({}, '2026-11-20T09:00:00Z');
+    await new DrizzlePlanOutcomeStore(db).record({ id: recorded, userId: bob, symbol: 'OANDA:XAUUSD', interval: '15', side: 'sell', entry: 3564, stopLoss: 3575, target: 3547.5,
+      horizon: 'intraday', confidence: 0.6, skill: null, createdAt: Date.parse('2026-11-20T09:00:00Z'), dailyTrend: null, hourlyTrend: null, againstTrend: null, stopAtr: null, source: 'replay', blocked: null });
+    expect(await history.deskDecisions(10)).toEqual([{ id: good, userId: bob, symbol: 'OANDA:XAUUSD', asOf: Date.parse('2026-11-20T05:00:00Z'), live: false, decision }]);
+
+    const cardId = randomUUID(); const planId = randomUUID(); const thread = randomUUID();
+    await pool.query(`INSERT INTO agent_actions (id, user_id, action, state, created_at, expires_at) VALUES ($1, $2, '{}', 'pending', '2026-11-21T04:00:00Z', '2026-11-22T04:00:00Z')`, [cardId, bob]);
+    await threads.ensure(bob, thread, 'gold');
+    const plan = { id: planId, symbol: 'OANDA:XAUUSD', side: 'sell', orderCard: { id: cardId } };
+    await threads.saveMessages(bob, thread, [{ id: 'm1', role: 'assistant', parts: [{ type: 'text', text: 'Here is the plan' },
+      { type: 'tool-presentTradePlan', state: 'output-available', output: { ok: true, data: plan } },
+      { type: 'tool-presentTradePlan', state: 'output-available', output: { ok: true, data: { ...plan, id: randomUUID(), orderCard: null } } }] }]);
+    expect(await history.chatPlans(10)).toEqual([{ userId: bob, at: Date.parse('2026-11-21T04:00:00Z'), plan }]);
   });
 
   it('background tasks round-trip, list per owner, and only active ones are picked up', async () => {

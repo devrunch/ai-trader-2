@@ -54,7 +54,7 @@ describe('presentTradePlan', () => {
     const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 100_000, currency: 'USD' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d', check, record }, deps);
     const result = await tool?.call(ctx, { ...input, symbol: 'OANDA:XAUUSD', interval: '15', side: 'sell', entry: 3564, stopLoss: 3570, targets: [3552], confidence: 0.6 });
     expect(result).toMatchObject({ ok: true, data: { confidence: 0.45, checks: { dailyTrend: 'up', hourlyTrend: 'up', againstTrend: true, stopAtr: 1.5 } } });
-    expect(record).toHaveBeenCalledWith('u1', expect.objectContaining({ symbol: 'OANDA:XAUUSD', confidence: 0.45 }), expect.objectContaining({ againstTrend: true }));
+    expect(record).toHaveBeenCalledWith('u1', expect.objectContaining({ symbol: 'OANDA:XAUUSD', confidence: 0.45 }), expect.objectContaining({ againstTrend: true }), undefined);
   });
 
   it('still shows the plan when the bars for the checks cannot be read', async () => {

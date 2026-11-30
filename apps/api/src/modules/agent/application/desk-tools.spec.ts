@@ -53,6 +53,19 @@ describe('askDesk', () => {
     expect(await tool?.call(ctx, { symbol: 'NSE:RELIANCE' })).toMatchObject({ ok: true, data: { plan: null, reasons: expect.arrayContaining(['Reward to risk is below 1.5']) as string[] } });
   });
 
+  it('checks and records a time-machine decision at its own moment, under the desk run id, as a replay', async () => {
+    const desk = vi.fn().mockResolvedValue({ ...run(decision({})), live: false });
+    const check = vi.fn().mockResolvedValue(null);
+    const record = vi.fn().mockResolvedValue(undefined);
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const [tool] = buildDeskTools({ run: desk, account: () => Promise.resolve({ initialCash: 1_000_000, currency: 'INR' }), propose, id: () => 'not-this-id', check, record }, deps);
+    await tool?.call(ctx, { symbol: 'NSE:RELIANCE', asOf: '2026-11-13T09:30:00+05:30' });
+    const at = Date.parse('2026-11-13T04:00:00.000Z');
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({ symbol: 'NSE:RELIANCE' }), at);
+    expect(record).toHaveBeenCalledWith('u1', expect.objectContaining({ id: '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d' }), null,
+      { id: '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d', at, source: 'replay' });
+  });
+
   it('says plainly when the desk stopped before deciding', async () => {
     const { tool } = setup(decision({ action: 'HOLD' }), 'error');
     expect(await tool?.call(ctx, { symbol: 'NSE:RELIANCE' })).toMatchObject({ ok: true, data: { plan: null, stopped: true } });

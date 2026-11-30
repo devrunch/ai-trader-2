@@ -199,6 +199,10 @@ export const agentPlanOutcomes = pgTable('agent_plan_outcomes', {
   hourlyTrend: text('hourly_trend'),
   againstTrend: boolean('against_trend'),
   stopAtr: doublePrecision('stop_atr'),
+  /** chat: shown in a chat; desk: a live desk decision; replay: a desk decision made in the time machine. */
+  source: text('source').notNull().default('chat'),
+  /** Why the checks would have refused the plan; only on plans taken from history (desk runs, chat plans), which were never checked when made. */
+  blocked: text('blocked'),
   status: text('status').notNull().default('pending'),
   enteredAt: timestamp('entered_at', { withTimezone: true, mode: 'string' }),
   exitedAt: timestamp('exited_at', { withTimezone: true, mode: 'string' }),

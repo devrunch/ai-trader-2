@@ -20,6 +20,7 @@ export class DrizzlePlanOutcomeStore implements PlanOutcomeStore {
     return rows.map(r => ({ id: r.id, userId: r.userId, symbol: r.symbol, interval: r.interval, side: r.side === 'sell' ? 'sell' : 'buy', entry: r.entry, stopLoss: r.stopLoss,
       target: r.target, horizon: r.horizon === 'swing' || r.horizon === 'positional' ? r.horizon : 'intraday', confidence: r.confidence, skill: r.skill,
       createdAt: Date.parse(r.createdAt), dailyTrend: r.dailyTrend, hourlyTrend: r.hourlyTrend, againstTrend: r.againstTrend, stopAtr: r.stopAtr,
+      source: r.source === 'desk' || r.source === 'replay' ? r.source : 'chat', blocked: r.blocked,
       status: r.status === 'open' ? 'open' : 'pending' }));
   }
 
