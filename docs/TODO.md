@@ -19,6 +19,7 @@ Owner rule (2026-11-10): build everything that can be built now; anything that c
 | T11 | **Two API instances plus a real network drop:** lease expiry, resubscribe, no gaps | Two machines or containers on a real network (staging) | P3-2 |
 | T12 | **Kite auto-login from a static IP** (CAPTCHA-free) | Worked from the old EC2 Elastic IP (2026-11-11); fails from the Coolify server's IP. Until fixed, connect Zerodha manually from `/admin` each day. Needs a static IP Zerodha accepts, or a different login path | P2-10c |
 | T13 | **Closing-auction calendar change on 2026-12-07** (auction moves to 15:30–15:40) | That date; the 15:50 data report flags any drift | P3-7 |
+| T14 | **Plan replay lands in the track record:** `plan-backfill` at 05:40 IST records the 13 XAUUSD desk trades (replay of 19 Oct–27 Nov), then `plan-grading` scores them; check `/api/v1/admin/track-record` | The 2026-12-01 05:40 IST run | self-improvement |
 
 ## Known bugs (found in the UI review, 2026-11-10)
 
@@ -49,6 +50,9 @@ Live on Coolify (Novam server) at https://ai-trader.app.outlfy.com; the EC2 box 
 | UI | Fuller phone layout pass | Phone toolbar done (UI-3) |
 | Performance | API search index memory (~200 MB) | A compact form cost 5x query time and saved no memory; revisit |
 | Phase 9 | News impact tagging | |
+| Market data | History for continuous futures (`NSE:NIFTY1!`, `MCX:GOLD1!`, ...) | `fill-history.ts` refuses `1!` ("P2-8"); the desk time machine sees only bars the live feed stored, which stop in October. A NIFTY1! replay (2026-12-01) saw one stale session for every date; the desk now stops on bars over 3 days old. Replay indices (`NSE:NIFTY`) until this is built |
+| Agent | Self-improvement part 4: loss notes become a *proposed* prompt version the owner approves | Needs a draft state in the prompt registry and Admin wording agreed with the owner first |
+| Tests | `chat.spec.tsx` Pine apply test flakes under `check:fast` (API and web tests in parallel) | Passes alone; already at a 4 s wait, so look at worker contention, not the timeout |
 
 Removed by owner 2026-11-12:
 - Telegram (FR-NT-2).
