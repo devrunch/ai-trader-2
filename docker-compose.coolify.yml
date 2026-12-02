@@ -1,5 +1,6 @@
 # Coolify "Docker Compose" application. Only `web` gets a domain; everything else stays on the internal network.
-# Memory budget (mem_limit): api 768 + market-data 320 + web 64 + postgres 512 + redis 192 = 1856 MB.
+# Memory budget (mem_limit): api 1280 + market-data 320 + web 64 + postgres 512 + redis 192 = 2368 MB (8 GB shared server).
+# The api heap must hold the ~200 MB search index plus the daily instrument refresh (~150k Kite rows, old and new copies at once).
 x-app-env: &app-env
   NODE_ENV: production
   DATABASE_URL: postgresql://aitrader:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/aitrader
@@ -53,8 +54,8 @@ services:
   api:
     build: { context: ., dockerfile: Dockerfile, target: api }
     restart: unless-stopped
-    mem_limit: 768m
-    command: ["sh", "-c", "node dist/migrate.js && exec node --max-old-space-size=448 dist/main.js"]
+    mem_limit: 1280m
+    command: ["sh", "-c", "node dist/migrate.js && exec node --max-old-space-size=960 dist/main.js"]
     environment:
       <<: *app-env
       API_INSTANCE_ID: api-1
