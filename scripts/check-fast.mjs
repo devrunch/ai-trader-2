@@ -28,7 +28,12 @@ for (const app of ['apps/api', 'apps/web']) {
 }
 const sources = code.filter(f => !/\.(spec|int-spec)\.tsx?$/.test(f) && !f.startsWith('scripts/'));
 const specs = code.filter(f => /\.spec\.tsx?$/.test(f));
-if (sources.length || specs.length) run('tests related to the change', 'pnpm', ['exec', 'vitest', 'related', '--run', '--passWithNoTests', ...sources, ...specs]);
+// The web (jsdom) project runs on its own: sharing the worker pool with the api tests starved its async UI tests past their waits.
+const related = [...sources, ...specs];
+if (related.length) {
+  run('tests related to the change (all but web)', 'pnpm', ['exec', 'vitest', 'related', '--run', '--passWithNoTests', '--project', '!web', ...related]);
+  run('tests related to the change (web)', 'pnpm', ['exec', 'vitest', 'related', '--run', '--passWithNoTests', '--project', 'web', ...related]);
+}
 const infra = code.filter(f => /\/(infrastructure|database|redis|jobs)\//.test(f) || f.endsWith('.int-spec.ts') || f.startsWith('apps/api/drizzle/'));
 if (infra.length) run('integration tests (database/Redis/jobs changed)', 'pnpm', ['--dir', 'apps/api', 'exec', 'vitest', 'run', '--config', 'vitest.int.config.mts']);
 console.log('\nFast check passed. Run `pnpm check:code` once before a deploy.');

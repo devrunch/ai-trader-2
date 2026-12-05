@@ -137,6 +137,11 @@ export class DrizzleInstrumentRepository implements InstrumentRepository {
       inArray(instruments.type, ['futures', 'commodity']), inArray(instruments.status, ['active', 'suspended']))), signal);
     return rows.map(fromRow).filter(i => i.underlying ? i.underlying.ticker === root : i.ticker.startsWith(root));
   }
+  async listFuturesChain(root: string, exchange: string, signal?: AbortSignal): Promise<Instrument[]> {
+    const rows = await this.read(() => this.db.select().from(instruments).where(and(eq(instruments.exchange, exchange),
+      inArray(instruments.type, ['futures', 'commodity']), inArray(instruments.status, ['active', 'suspended', 'expired']))), signal);
+    return rows.map(fromRow).filter(i => i.expiry !== undefined && (i.underlying ? i.underlying.ticker === root : i.ticker.startsWith(root)) && !i.ticker.endsWith('!'));
+  }
   async listOptionContracts(underlying: string, from: string, signal?: AbortSignal): Promise<OptionContractRow[]> {
     const rows = await this.read(() => this.db.select({ providerSymbol: instrumentMappings.providerSymbol, strike: instruments.strike, optionType: instruments.optionType, expiry: instruments.expiry })
       .from(instruments).innerJoin(instrumentMappings, and(eq(instrumentMappings.id, instruments.id), eq(instrumentMappings.provider, 'kite')))

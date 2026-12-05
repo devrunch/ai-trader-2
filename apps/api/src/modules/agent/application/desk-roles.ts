@@ -61,7 +61,9 @@ export const fundamentalsAnalyst = (symbol: string, s: DeskSnapshot): RoleCall<D
 type Reports = Record<'news' | 'technical' | 'macro' | 'fundamentals', DeskReport | { skipped: string }>;
 const reportsText = (r: Reports): string => (Object.entries(r) as Array<[string, DeskReport | { skipped: string }]>)
   .map(([k, v]) => ('skipped' in v ? `${k}: skipped (${v.skipped})` : `${k}: ${v.stance} (${String(v.confidence)}) ${v.summary} Evidence: ${v.evidence.join('; ')}`)).join('\n');
-const debateText = (d: DeskArgument[]): string => d.map(a => `${a.side.toUpperCase()} round ${String(a.round)}: ${a.argument} | rebuttal: ${a.rebuttal}`).join('\n') || 'none yet';
+/** The desk's graded record, when there is one: the trader and the risk manager weigh a setup by how it has done. */
+const record = (lessons: string): string => (lessons ? `\n\n${lessons}` : '');
+const debateText =(d: DeskArgument[]): string => d.map(a => `${a.side.toUpperCase()} round ${String(a.round)}: ${a.argument} | rebuttal: ${a.rebuttal}`).join('\n') || 'none yet';
 
 export const researcher = (side: 'bull' | 'bear', round: number, symbol: string, s: DeskSnapshot, reports: Reports, debate: DeskArgument[]): RoleCall<DeskArgument> => ({
   role: side, schema: DeskArgumentSchema,
@@ -70,17 +72,17 @@ export const researcher = (side: 'bull' | 'bear', round: number, symbol: string,
   prompt: `${renderSnapshot(symbol, s)}\n\nAnalyst reports:\n${reportsText(reports)}\n\nDebate so far:\n${debateText(debate)}`,
 });
 
-export const trader = (symbol: string, s: DeskSnapshot, reports: Reports, debate: DeskArgument[], skills: string[]): RoleCall<DeskProposal> => ({
+export const trader = (symbol: string, s: DeskSnapshot, reports: Reports, debate: DeskArgument[], skills: string[], lessons = ''): RoleCall<DeskProposal> => ({
   role: 'trader', schema: DeskProposalSchema,
   system: `You are the trader. Weigh the reports and the debate and propose BUY, SELL or HOLD for ${symbol} for the next session. For BUY or SELL give entry, stopLoss and target as prices near the last close and the levels in the data (a buy needs stop < entry < target; a sell target < entry < stop), `
     + `the one playbook skill you followed (from: ${skills.join(', ') || 'none'}; null if none) and the rationale. For HOLD set entry, stopLoss and target to null. Position size is decided by the risk manager's code, not by you. ${RULES} `
     + 'JSON: {"action":"BUY|SELL|HOLD","confidence":0..1,"entry":number|null,"stopLoss":number|null,"target":number|null,"skill":string|null,"rationale":"<=5 sentences"}',
-  prompt: `${renderSnapshot(symbol, s)}\n\nAnalyst reports:\n${reportsText(reports)}\n\nDebate:\n${debateText(debate)}`,
+  prompt: `${renderSnapshot(symbol, s)}\n\nAnalyst reports:\n${reportsText(reports)}\n\nDebate:\n${debateText(debate)}${record(lessons)}`,
 });
 
-export const riskManager = (symbol: string, proposal: DeskProposal, gateBlocks: string[], reports: Reports, s: DeskSnapshot): RoleCall<DeskRiskReview> => ({
+export const riskManager = (symbol: string, proposal: DeskProposal, gateBlocks: string[], reports: Reports, s: DeskSnapshot, lessons = ''): RoleCall<DeskRiskReview> => ({
   role: 'risk', schema: DeskRiskReviewSchema,
   system: `You are the risk manager. Veto (approve=false) a proposal that is reckless given the data: stop beyond the recent range or too tight against volatility, a target that ignores a nearby level, trading into a high-impact release, low-conviction signals, or a case that rests on one weak source. `
     + `Approve only when you would take it. Give the reasons either way. The code gate already checked side, reward:risk and size. ${RULES} JSON: {"approve":boolean,"reasons":["..."]}`,
-  prompt: `${renderSnapshot(symbol, s)}\n\nAnalyst reports:\n${reportsText(reports)}\n\nProposal: ${JSON.stringify(proposal)}\nCode gate blocks: ${gateBlocks.join('; ') || 'none'}`,
+  prompt: `${renderSnapshot(symbol, s)}\n\nAnalyst reports:\n${reportsText(reports)}\n\nProposal: ${JSON.stringify(proposal)}\nCode gate blocks: ${gateBlocks.join('; ') || 'none'}${record(lessons)}`,
 });

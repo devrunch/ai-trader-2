@@ -84,11 +84,13 @@ describe('AsOfDeskData: nothing after asOf can leak', () => {
   });
 });
 
-function setup(options: { maxTokens?: number; tokensPerCall?: number; proposal?: DeskProposal; review?: { approve: boolean; reasons: string[] }; snapshot?: Partial<DeskSnapshot> } = {}) {
+function setup(options: { maxTokens?: number; tokensPerCall?: number; proposal?: DeskProposal; review?: { approve: boolean; reasons: string[] }; snapshot?: Partial<DeskSnapshot>; lessons?: (asOf: number) => Promise<string> } = {}) {
   const snapshot: DeskSnapshot = { asOf, lastClose: 100, intraday: [bar(asOf - 300_000)], daily: [bar(asOf - 86_400_000)], indicators: { rsi14: 55 }, headlines: [news('h', asOf - 1000)], events: [], market: null, fundamentals: fundamentalsRecord(new Date(asOf - 1000).toISOString()), ...options.snapshot };
   const calls: string[] = [];
+  const prompts = new Map<string, string>();
   const model: DeskModel = { generate: <T>(call: RoleCall<T>) => {
     calls.push(call.role);
+    prompts.set(call.role, call.prompt);
     const byRole: Record<string, unknown> = { news: report, technical: report, macro: report,
       fundamentals: report, bull: { side: 'bull', round: 1, argument: 'a', keyPoints: [], rebuttal: '' }, bear: { side: 'bear', round: 1, argument: 'b', keyPoints: [], rebuttal: '' },
       trader: options.proposal ?? goodProposal, risk: options.review ?? { approve: true, reasons: ['fine'] } };
@@ -102,8 +104,9 @@ function setup(options: { maxTokens?: number; tokensPerCall?: number; proposal?:
   const config: DeskConfig = { maxTokens: options.maxTokens ?? 60_000, dailyRuns: 3, minRewardRisk: 1.5, maxRiskPct: 0.5, defaultCash: 1_000_000 };
   const data = { snapshot: vi.fn().mockResolvedValue(snapshot) };
   let n = 0;
-  const desk = new TradingDesk(data, model, store, config, { now: () => asOf + 60_000, id: () => `00000000-0000-4000-8000-00000000000${String(++n)}`, skills: () => ['breakout-trading'], cash: () => Promise.resolve(1_000_000) });
-  return { desk, calls, rows, data, updates };
+  const desk = new TradingDesk(data, model, store, config, { now: () => asOf + 60_000, id: () => `00000000-0000-4000-8000-00000000000${String(++n)}`, skills: () => ['breakout-trading'], cash: () => Promise.resolve(1_000_000),
+    ...(options.lessons ? { lessons: options.lessons } : {}) });
+  return { desk, calls, rows, data, updates, prompts };
 }
 const signal = new AbortController().signal;
 const fundamentalsSnapshot = (): DeskSnapshot => ({ asOf, lastClose: 100, intraday: [], daily: [], indicators: {}, headlines: [], events: [], market: null, fundamentals: fundamentalsRecord(new Date(asOf - 1000).toISOString()) });
@@ -189,6 +192,18 @@ describe('TradingDesk', () => {
     expect(calls).toEqual([]);
     expect(run.decision).toMatchObject({ action: 'HOLD' });
     expect(run.trail.reports.technical).toEqual({ skipped: 'no bars before the as-of time' });
+  });
+
+  it('shows the trader and the risk manager what the graded trades said as of the run, and runs without it when it cannot be read', async () => {
+    const lessons = vi.fn().mockResolvedValue('Your graded trade plans so far: OANDA sells lost');
+    const { desk, prompts } = setup({ lessons });
+    await desk.run('u1', { symbol: 'NSE:INFY', asOf, rounds: 1 }, signal);
+    expect(lessons).toHaveBeenCalledWith(asOf);
+    expect(prompts.get('trader')).toContain('Your graded trade plans so far: OANDA sells lost');
+    expect(prompts.get('risk')).toContain('Your graded trade plans so far: OANDA sells lost');
+    expect(prompts.get('bull')).not.toContain('graded trade plans');
+    const failing = setup({ lessons: () => Promise.reject(new Error('db down')) });
+    expect((await failing.desk.run('u1', { symbol: 'NSE:INFY', asOf, rounds: 1 }, signal)).status).toBe('done');
   });
 
   it('decides nothing and calls no model when the newest bar is more than 3 days older than the as-of time', async () => {

@@ -1,3 +1,4 @@
+import { InstrumentId, parseContinuous } from '../domain/index.js';
 import type { InstrumentRepository } from './ports/instrument-repository';
 import type { ProviderMapping } from './ports/instrument-source';
 
@@ -31,5 +32,13 @@ export class InstrumentHistory {
       }
     }
     return held;
+  }
+
+  async continuousChain(id: string, signal: AbortSignal): Promise<Array<{ id: string; expiry: string }>> {
+    const parsed = InstrumentId.tryParse(id);
+    const continuous = parsed ? parseContinuous(parsed) : null;
+    if (!parsed || !continuous) return [];
+    const contracts = await this.repository.listFuturesChain(continuous.root, parsed.exchange, signal);
+    return contracts.flatMap(c => (c.expiry ? [{ id: String(c.id), expiry: c.expiry }] : []));
   }
 }

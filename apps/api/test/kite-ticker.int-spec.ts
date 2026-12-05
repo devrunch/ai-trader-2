@@ -36,7 +36,7 @@ describe('FR-MD-2 E1 E2 E11 E12 Kite ticker integration', () => {
   beforeEach(async () => {
     await pool.query('truncate bars_1m'); await redis.flushdb(); logs.mockClear(); now = start;
     socket = await kiteSocket();
-    const instruments = { getMapping: () => Promise.resolve({ providerSymbol: 'TEST', providerToken: '1000/256001', volumeType: 'real' as const }), held: () => Promise.resolve([id]) };
+    const instruments = { getMapping: () => Promise.resolve({ providerSymbol: 'TEST', providerToken: '1000/256001', volumeType: 'real' as const }), held: () => Promise.resolve([id]), continuousChain: () => Promise.resolve([]) };
     const provider: MarketDataProvider = { name: 'kite', history: (_m, _r, from, to) => Promise.resolve({ ok: true, data:
       Array.from({ length: Math.floor((to - from) / 60000) }, (_, i) => ({ time: from + i * 60000, open: 20, high: 21, low: 19, close: 20, volume: 10 })) }) };
     feed = new KiteTickerFeed({ session: { getAccessToken: () => Promise.resolve('test'), refresh: () => Promise.resolve() }, instruments,

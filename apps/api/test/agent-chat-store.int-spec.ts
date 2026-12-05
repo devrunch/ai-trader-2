@@ -110,7 +110,8 @@ describe('agent chat stores (FR-AG-9, turn records)', () => {
     expect((await plans.ungraded(10)).filter(p => p.id === plan.id)).toEqual([{ ...plan, status: 'pending' }]);
     await plans.saveGrade(plan.id, { status: 'stop', enteredAt: plan.createdAt + 900_000, exitedAt: plan.createdAt + 1_800_000, exitPrice: 3575, r: -1 });
     expect((await plans.ungraded(10)).some(p => p.id === plan.id)).toBe(false);
-    expect(await plans.graded(plan.createdAt - 1000)).toContainEqual({ symbol: 'OANDA:XAUUSD', skill: null, againstTrend: true, confidence: 0.45, status: 'stop', r: -1, blocked: null, source: 'chat' });
+    expect(await plans.graded(plan.createdAt - 1000)).toContainEqual({ symbol: 'OANDA:XAUUSD', side: 'sell', skill: null, againstTrend: true, confidence: 0.45, status: 'stop', r: -1,
+      blocked: null, source: 'chat', createdAt: plan.createdAt, exitedAt: plan.createdAt + 1_800_000 });
     expect(await plans.graded(plan.createdAt + 1000)).toEqual([]);
   });
 

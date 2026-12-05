@@ -1,7 +1,8 @@
 /** A trade plan after the grader decided it. */
 export interface GradedPlan {
-  symbol: string; skill: string | null; againstTrend: boolean | null; confidence: number;
+  symbol: string; side: 'buy' | 'sell'; skill: string | null; againstTrend: boolean | null; confidence: number;
   status: 'target' | 'stop' | 'timeout' | 'expired'; r: number | null; blocked: string | null; source: string;
+  createdAt: number; exitedAt: number | null;
 }
 export interface Tally { plans: number; entered: number; wins: number; winRate: number | null; avgR: number | null; totalR: number }
 type KeyedTally = Tally & { key: string };
@@ -15,6 +16,11 @@ const MIN_ENTERED = 10;
 /** A setup is refused once it has this many graded plans and loses at least this much per plan. */
 const REFUSE_ENTERED = 20;
 const REFUSE_AVG_R = -0.3;
+/** Trades a group needs before the assistant is told about it. */
+const LESSON_MIN = 5;
+const LESSON_LINES = 3;
+/** Graded plans a confidence band needs before stated confidence is replaced by what the band achieved. */
+const CALIBRATION_MIN = 20;
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 const market = (symbol: string): string => symbol.split(':')[0] ?? symbol;
@@ -60,4 +66,37 @@ export function setupVerdict(plans: readonly GradedPlan[], setup: { symbol: stri
     return { basis, tally: t, weak: t.avgR < 0, refuse: t.entered >= REFUSE_ENTERED && t.avgR <= REFUSE_AVG_R };
   }
   return null;
+}
+
+const pctText = (n: number | null): string => `${String(Math.round((n ?? 0) * 100))}%`;
+const trades = (t: Tally): string => `${String(t.entered)} trades, ${pctText(t.winRate)} won, average ${String(t.avgR)}R`;
+
+/**
+ * What the graded trades say, for the assistant and the desk to read before deciding: the overall record, the groups that worked and lost
+ * (market, side and trend; skill), and how each stated confidence turned out. Only trades closed by `asOf` count, so a replay never sees its future.
+ */
+export function lessonsText(all: readonly GradedPlan[], asOf: number): string {
+  const plans = all.filter(p => p.status !== 'expired' && (p.exitedAt ?? p.createdAt) <= asOf);
+  const overall = tally(plans);
+  if (overall.entered < LESSON_MIN) return '';
+  const groups = [
+    ...groupBy(plans, p => `${market(p.symbol)} ${p.side}s ${TREND_LABEL[trendKey(p)] ?? ''}`),
+    ...groupBy(plans.filter(p => p.skill), p => `the ${p.skill ?? ''} skill`),
+  ].filter(g => g.entered >= LESSON_MIN && g.avgR !== null);
+  const worked = groups.filter(g => (g.avgR ?? 0) > 0).sort((a, b) => (b.avgR ?? 0) - (a.avgR ?? 0)).slice(0, LESSON_LINES);
+  const lost = groups.filter(g => (g.avgR ?? 0) < 0).sort((a, b) => (a.avgR ?? 0) - (b.avgR ?? 0)).slice(0, LESSON_LINES);
+  const bands = groupBy(plans, p => confidenceKey(p.confidence), ['0.70+', '0.50-0.69', 'under 0.50']).filter(b => b.entered >= LESSON_MIN);
+  return ['Your graded trade plans so far (real prices after each plan):',
+    `- ${String(overall.entered)} graded trade plans: ${pctText(overall.winRate)} won, average ${String(overall.avgR)}R.`,
+    ...worked.map(g => `- Worked: ${g.key}: ${trades(g)}.`),
+    ...lost.map(g => `- Lost: ${g.key}: ${trades(g)}.`),
+    ...(bands.length ? [`- Stated confidence ${bands.map(b => `${b.key} won ${pctText(b.winRate)}`).join('; ')}.`] : []),
+    'Repeat what worked; avoid, or demand more evidence for, what lost; state confidence in line with these win rates.'].join('\n');
+}
+
+/** The win rate a stated confidence's band achieved, once the band has enough graded plans; null until then. */
+export function calibratedConfidence(plans: readonly GradedPlan[], stated: number): { stated: number; observed: number; entered: number } | null {
+  const band = confidenceKey(stated);
+  const t = tally(plans.filter(p => confidenceKey(p.confidence) === band));
+  return t.entered >= CALIBRATION_MIN && t.winRate !== null ? { stated, observed: t.winRate, entered: t.entered } : null;
 }

@@ -1,4 +1,4 @@
-import { setupVerdict, trackRecord, type GradedPlan, type SetupVerdict, type TrackRecord } from '../domain/track-record';
+import { calibratedConfidence, lessonsText, setupVerdict, trackRecord, type GradedPlan, type SetupVerdict, type TrackRecord } from '../domain/track-record';
 
 export interface GradedPlanStore {
   /** Every user's graded plans made since `since`, for the assistant's own record (only aggregates leave this service). */
@@ -20,6 +20,15 @@ export class PlanTrackRecord {
 
   async verdict(setup: { symbol: string; skill: string | null; againstTrend: boolean | null }): Promise<SetupVerdict | null> {
     return setupVerdict(await this.plans(), setup);
+  }
+
+  /** What the graded trades say, as of `asOf` (default now): read by the assistant every turn and by the desk before it decides. */
+  async lessons(asOf = this.now()): Promise<string> {
+    return lessonsText(await this.plans(), asOf);
+  }
+
+  async calibrate(stated: number): Promise<{ stated: number; observed: number; entered: number } | null> {
+    return calibratedConfidence(await this.plans(), stated);
   }
 
   private async plans(): Promise<GradedPlan[]> {

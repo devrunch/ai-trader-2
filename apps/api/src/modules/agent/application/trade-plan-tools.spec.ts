@@ -90,3 +90,27 @@ describe('presentTradePlan', () => {
     expect(plan.trackRecord).toBeNull();
   });
 });
+
+describe('calibrated confidence', () => {
+  const deps = { limiter: { take: () => Promise.resolve(true) }, audit: () => undefined };
+  const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+  const base = { account: () => Promise.resolve({ initialCash: 1_000_000, currency: 'INR' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d' };
+
+  it('replaces the stated confidence with the win rate its band achieved, and says so', async () => {
+    const calibrate = vi.fn().mockResolvedValue({ stated: 0.65, observed: 0.25, entered: 20 });
+    const [tool] = buildTradePlanTools({ ...base, calibrate }, deps);
+    expect(await tool?.call(ctx, input)).toMatchObject({ ok: true, data: { confidence: 0.25, calibration: { stated: 0.65, observed: 0.25, entered: 20 } } });
+    expect(calibrate).toHaveBeenCalledWith(0.65);
+  });
+
+  it('keeps the trend cap below a calibrated confidence', async () => {
+    const check = vi.fn().mockResolvedValue({ atr: 4, stopAtr: 1, daily: 'down', hourly: 'down', againstTrend: true, problem: null });
+    const [tool] = buildTradePlanTools({ ...base, check, calibrate: () => Promise.resolve({ stated: 0.65, observed: 0.6, entered: 30 }) }, deps);
+    expect(await tool?.call(ctx, input)).toMatchObject({ ok: true, data: { confidence: 0.45 } });
+  });
+
+  it('shows the stated confidence until a band has enough graded plans', async () => {
+    const [tool] = buildTradePlanTools({ ...base, calibrate: () => Promise.resolve(null) }, deps);
+    expect(await tool?.call(ctx, input)).toMatchObject({ ok: true, data: { confidence: 0.65, calibration: null } });
+  });
+});

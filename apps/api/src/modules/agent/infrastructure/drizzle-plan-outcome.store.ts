@@ -37,8 +37,10 @@ export class DrizzlePlanOutcomeStore implements PlanOutcomeStore, GradedPlanStor
 
   async graded(since: number): Promise<GradedPlan[]> {
     const o = agentPlanOutcomes;
-    const rows = await withTimeout(() => this.db.select({ symbol: o.symbol, skill: o.skill, againstTrend: o.againstTrend, confidence: o.confidence, status: o.status, r: o.r,
-      blocked: o.blocked, source: o.source }).from(o).where(and(inArray(o.status, [...GRADED]), gte(o.createdAt, new Date(since).toISOString()))).limit(GRADED_LIMIT), 10_000);
-    return rows.flatMap(r => (isGraded(r.status) ? [{ ...r, status: r.status }] : []));
+    const rows = await withTimeout(() => this.db.select({ symbol: o.symbol, side: o.side, skill: o.skill, againstTrend: o.againstTrend, confidence: o.confidence, status: o.status,
+      r: o.r, blocked: o.blocked, source: o.source, createdAt: o.createdAt, exitedAt: o.exitedAt })
+      .from(o).where(and(inArray(o.status, [...GRADED]), gte(o.createdAt, new Date(since).toISOString()))).limit(GRADED_LIMIT), 10_000);
+    return rows.flatMap(r => (isGraded(r.status) ? [{ ...r, status: r.status, side: r.side === 'sell' ? 'sell' as const : 'buy' as const,
+      createdAt: Date.parse(r.createdAt), exitedAt: r.exitedAt === null ? null : Date.parse(r.exitedAt) }] : []));
   }
 }

@@ -14,6 +14,8 @@ export interface TradePlanDeps {
   check?: (input: TradePlanInput, at?: number) => Promise<PlanCheck | null>;
   /** The graded record of the closest matching setup; null when none has enough plans yet. */
   verdict?: (setup: { symbol: string; skill: string | null; againstTrend: boolean | null }) => Promise<SetupVerdict | null>;
+  /** The win rate graded plans with this stated confidence achieved; null until the band has enough of them. */
+  calibrate?: (stated: number) => Promise<{ stated: number; observed: number; entered: number } | null>;
   /** Stores the plan for grading from the moment it was made. */
   record?: (userId: string, plan: TradePlanDto, check: PlanCheck | null, origin?: PlanOrigin) => Promise<void>;
 }
@@ -35,7 +37,8 @@ export function buildTradePlanTools(d: TradePlanDeps, deps: GuardDeps): Array<Gu
       + 'plan on its front-month future (NSE:NIFTY1!, NSE:BANKNIFTY1!) with levels from the chart of that future; the order is placed in whole lots. '
       + 'The server refuses a stop wider than 2.5x ATR(14) of the plan\'s timeframe or tighter than 0.3x, and caps confidence at 0.45 for a trade against both '
       + 'the daily and hourly trend; when it says againstTrend, tell the user plainly that the trade goes against the trend. Every plan is graded against the market afterwards: '
-      + 'a setup whose graded plans lose on average is capped at 0.35 confidence (say so, with its trackRecord), and one that lost clearly over 20+ plans is refused.',
+      + 'a setup whose graded plans lose on average is capped at 0.35 confidence (say so, with its trackRecord), and one that lost clearly over 20+ plans is refused. '
+      + 'Once 20 plans with a similar stated confidence are graded, the card shows the win rate they achieved instead (calibration); quote that number.',
     input: TradePlanInputSchema,
     run: (input, ctx) => buildPlan(d, ctx.userId, input) }, deps)];
 }
@@ -51,8 +54,10 @@ export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePl
     throw new ValidationError(`Trade plan not shown: ${verdict.basis} lost over ${String(verdict.tally.entered)} graded plans (win rate ${pct(verdict.tally.winRate)}, `
       + `average ${String(verdict.tally.avgR)}R); look for a different setup or timeframe`);
   }
+  const calibration = d.calibrate && origin?.source !== 'replay' ? await d.calibrate(asked.confidence).catch(() => null) : null;
   const cap = Math.min(check?.againstTrend ? COUNTER_TREND_CONFIDENCE : 1, verdict?.weak ? WEAK_SETUP_CONFIDENCE : 1);
-  const input = cap < asked.confidence ? { ...asked, confidence: cap } : asked;
+  const confidence = Math.min(calibration?.observed ?? asked.confidence, cap);
+  const input = confidence === asked.confidence ? asked : { ...asked, confidence };
   const account = await d.account(userId, input.symbol).catch(() => null);
   const size = account ? planSize(account.initialCash, geometry.riskPerUnit) : null;
   const exchange = input.symbol.split(':')[0] ?? '';
@@ -62,7 +67,7 @@ export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePl
   const plan: TradePlanDto = { ...input, id: origin?.id ?? d.id(), riskPerUnit: geometry.riskPerUnit, rewards: geometry.rewards,
     sizing: size && account ? { ...size, currency: account.currency } : null, orderCard,
     checks: check ? { dailyTrend: check.daily, hourlyTrend: check.hourly, againstTrend: check.againstTrend, stopAtr: check.stopAtr } : null,
-    trackRecord: verdict ? { basis: verdict.basis, entered: verdict.tally.entered, winRate: verdict.tally.winRate, avgR: verdict.tally.avgR } : null };
+    trackRecord: verdict ? { basis: verdict.basis, entered: verdict.tally.entered, winRate: verdict.tally.winRate, avgR: verdict.tally.avgR } : null, calibration };
   await d.record?.(userId, plan, check, origin).catch(() => undefined);
   return plan;
 }

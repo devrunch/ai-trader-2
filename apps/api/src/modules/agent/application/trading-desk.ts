@@ -46,7 +46,9 @@ function staleBars(s: DeskSnapshot): string | null {
  */
 export class TradingDesk {
   constructor(private readonly data: DeskData, private readonly model: DeskModel, private readonly store: DeskRunStore, private readonly config: DeskConfig,
-    private readonly env: { now: () => number; id: () => string; skills: () => string[]; cash: (userId: string, symbol: string) => Promise<number> }) {}
+    private readonly env: { now: () => number; id: () => string; skills: () => string[]; cash: (userId: string, symbol: string) => Promise<number>;
+      /** What the graded trade plans said by `asOf` (a replay never sees trades that closed after it). */
+      lessons?: (asOf: number) => Promise<string> }) {}
 
   async runsLeftToday(userId: string): Promise<number> {
     return Math.max(0, this.config.dailyRuns - await this.store.countSince(userId, istMidnight(this.env.now())));
@@ -95,7 +97,8 @@ export class TradingDesk {
       return run;
     }
     try {
-      run.decision = await this.deliberate(run.symbol, snapshot, rounds, call, run.trail, await this.env.cash(userId, run.symbol), progress);
+      const lessons = this.env.lessons ? await this.env.lessons(snapshot.asOf).catch(() => '') : '';
+      run.decision = await this.deliberate(run.symbol, snapshot, rounds, call, run.trail, await this.env.cash(userId, run.symbol), progress, lessons);
       run.status = 'done';
     } catch (e) {
       run.status = e instanceof BudgetStop ? 'budget' : 'error';
@@ -123,7 +126,7 @@ export class TradingDesk {
   }
 
   private async deliberate(symbol: string, s: DeskSnapshot, rounds: number, call: <T>(spec: RoleCall<T>) => Promise<T>, trail: DeskTrail, cash: number,
-    progress: () => Promise<unknown>): Promise<DeskDecision> {
+    progress: () => Promise<unknown>, lessons: string): Promise<DeskDecision> {
     const hasNews = s.headlines.length > 0;
     const hasEvents = s.events.length > 0;
     const hasBars = s.intraday.length + s.daily.length > 0;
@@ -142,12 +145,12 @@ export class TradingDesk {
       trail.debate.push(await call(researcher('bear', round, symbol, s, reports, trail.debate)));
       await progress();
     }
-    const proposal = await call(trader(symbol, s, reports, trail.debate, this.env.skills()));
+    const proposal = await call(trader(symbol, s, reports, trail.debate, this.env.skills(), lessons));
     trail.proposal = proposal;
     const gate = gateProposal(proposal, { minRewardRisk: this.config.minRewardRisk, maxRiskPct: this.config.maxRiskPct, initialCash: cash });
     trail.gate = { pass: gate.pass, blocks: gate.blocks };
     await progress();
-    const review = proposal.action === 'HOLD' ? { approve: true, reasons: [] } : await call(riskManager(symbol, proposal, gate.blocks, reports, s));
+    const review = proposal.action === 'HOLD' ? { approve: true, reasons: [] } : await call(riskManager(symbol, proposal, gate.blocks, reports, s, lessons));
     trail.riskReview = review;
     return finalDecision(proposal, gate, review);
   }

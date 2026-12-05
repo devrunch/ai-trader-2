@@ -81,6 +81,11 @@ describe('finbert', () => {
     const out = await new FinbertScorer('t', 'ProsusAI/finbert', clientReturning(ALL, fixture('finbert', 'response.json'), KEYS).client).score([{ id: 'a', text: 'x' }, { id: 'b', text: 'y' }], signal());
     expect([...out.entries()]).toEqual([['a', { label: 'bullish', score: 0.77, by: 'finbert' }], ['b', { label: 'bearish', score: -0.6, by: 'finbert' }]]);
   });
+  it('calls the Hugging Face inference router (the old api-inference host no longer answers)', async () => {
+    const { client, fetchFn } = clientReturning(ALL, fixture('finbert', 'response.json'), KEYS);
+    await new FinbertScorer('t', 'ProsusAI/finbert', client).score([{ id: 'a', text: 'x' }, { id: 'b', text: 'y' }], signal());
+    expect(fetchFn.mock.calls[0]?.[0]).toBe('https://router.huggingface.co/hf-inference/models/ProsusAI/finbert');
+  });
   it('rejects a response with the wrong number of verdicts', async () => {
     await expect(new FinbertScorer('t', 'm', clientReturning(ALL, '[]', KEYS).client).score([{ id: 'a', text: 'x' }], signal())).rejects.toThrow('changed shape');
   });

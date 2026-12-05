@@ -9,7 +9,7 @@ describe('FR-UI-8 FR-MD-1 US delayed polling', () => {
   const history = vi.fn<MarketDataProvider['history']>();
   beforeEach(() => {
     vi.useFakeTimers(); vi.setSystemTime(now); history.mockReset().mockResolvedValue({ ok: true, data: [bar] });
-    feed = new UsDelayedFeed({ provider: { name: 'us-delayed', history }, instruments: { getMapping: () => Promise.resolve({ providerSymbol: 'AAPL', volumeType: 'real' }), held: () => Promise.resolve([]) } });
+    feed = new UsDelayedFeed({ provider: { name: 'us-delayed', history }, instruments: { getMapping: () => Promise.resolve({ providerSymbol: 'AAPL', volumeType: 'real' }), held: () => Promise.resolve([]), continuousChain: () => Promise.resolve([]) } });
   });
   afterEach(async () => { await feed.stop(); vi.useRealTimers(); });
   it('polls only open US sessions every 60 s', async () => {

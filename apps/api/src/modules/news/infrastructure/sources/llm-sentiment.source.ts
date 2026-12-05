@@ -25,12 +25,20 @@ export class LlmScorer implements BatchScorer {
 
   async score(items: SentimentInput[], signal: AbortSignal): Promise<Map<string, Sentiment>> {
     const out = new Map<string, Sentiment>();
+    let failure: Error | null = null;
     for (const batch of inBatches(items, BATCH)) {
-      const known = new Set(batch.map(b => b.id));
-      const result = await generateText({ model: this.model, instructions: SYSTEM, temperature: 0, output: Output.object({ schema: LlmSentimentBatch }),
-        prompt: batch.map(b => `${b.id}: ${b.text}`).join('\n'), abortSignal: AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]) });
-      for (const v of LlmSentimentBatch.parse(result.output).items) if (known.has(v.id)) out.set(v.id, { label: v.label, score: Math.round(v.score * 100) / 100, by: 'llm' });
+      signal.throwIfAborted();
+      try {
+        const known = new Set(batch.map(b => b.id));
+        const result = await generateText({ model: this.model, instructions: SYSTEM, temperature: 0, output: Output.object({ schema: LlmSentimentBatch }),
+          prompt: batch.map(b => `${b.id}: ${b.text}`).join('\n'), abortSignal: AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]) });
+        for (const v of LlmSentimentBatch.parse(result.output).items) if (known.has(v.id)) out.set(v.id, { label: v.label, score: Math.round(v.score * 100) / 100, by: 'llm' });
+      } catch (error) {
+        // A slow or malformed batch falls to the next scorer; the batches already scored are kept.
+        failure = error instanceof Error ? error : new Error('A sentiment batch failed');
+      }
     }
+    if (out.size === 0 && failure !== null) throw failure;
     await this.client.recordItems(LLM_SENTIMENT_DESCRIPTOR.id, out.size);
     return out;
   }

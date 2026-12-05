@@ -31,4 +31,12 @@ describe('FR-MD-1 FR-MD-2 instrument history routing', () => {
     expect(await new InstrumentHistory(repo, ['NSE:TEST', 'OANDA:XAUUSD', 'NASDAQ:AAPL']).heldForFeeds(signal))
       .toEqual(['NSE:TEST', 'OANDA:XAUUSD', 'NASDAQ:AAPL']);
   });
+  it('lists the dated futures behind a continuous id, expired ones included, and nothing for a plain id', async () => {
+    const repo = repository(); const signal = new AbortController().signal;
+    repo.listFuturesChain.mockResolvedValue([instrument('NSE:NIFTYX2026', { type: 'futures', expiry: '2026-11-24' }), instrument('NSE:NIFTYZ2026', { type: 'futures', expiry: '2026-12-29' })]);
+    expect(await new InstrumentHistory(repo, []).continuousChain('NSE:NIFTY1!', signal))
+      .toEqual([{ id: 'NSE:NIFTYX2026', expiry: '2026-11-24' }, { id: 'NSE:NIFTYZ2026', expiry: '2026-12-29' }]);
+    expect(repo.listFuturesChain).toHaveBeenCalledWith('NIFTY', 'NSE', signal);
+    expect(await new InstrumentHistory(repo, []).continuousChain('NSE:NIFTY', signal)).toEqual([]);
+  });
 });

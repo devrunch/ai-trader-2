@@ -11,6 +11,8 @@ export interface InstrumentRepository {
   listForIndex(signal?: AbortSignal): Promise<Instrument[]>;
   activeAmong(ids: readonly string[], signal?: AbortSignal): Promise<Set<string>>;
   listContinuousCandidates(underlyingOrRoot: string, exchange: string): Promise<Instrument[]>;
+  /** Every dated future of a root on an exchange, expired ones still on record included (history for continuous series). */
+  listFuturesChain(root: string, exchange: string, signal?: AbortSignal): Promise<Instrument[]>;
   setSourceStatus(source: string, s: { status: 'ok' | 'stale'; reason?: string; count?: number; at: string }): Promise<void>;
   /** Active option contracts of an underlying (canonical id) with their vendor symbol, soonest expiry first. */
   listOptionContracts(underlying: string, from: string, signal?: AbortSignal): Promise<OptionContractRow[]>;

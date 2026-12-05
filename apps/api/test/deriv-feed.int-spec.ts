@@ -57,7 +57,7 @@ describe('FR-MD-1 E1 E2 E5 Deriv socket integration', () => {
     });
     const address = server.address(); if (typeof address === 'string' || !address) throw new Error('No server port');
     const root = `ws://127.0.0.1:${String(address.port)}${publicPath}`;
-    const instruments = { getMapping: () => Promise.resolve({ providerSymbol: 'frxEURUSD', volumeType: 'none' as const }), held: () => Promise.resolve([id]) };
+    const instruments = { getMapping: () => Promise.resolve({ providerSymbol: 'frxEURUSD', volumeType: 'none' as const }), held: () => Promise.resolve([id]), continuousChain: () => Promise.resolve([]) };
     const provider = new DerivHistoryProvider({ root });
     feed = new DerivFeed({ root, instruments, fill: new FillHistory(store, instruments, new Map([['deriv', provider]])), store, clock: () => now, log: vi.fn(), watchdogMs: 100 });
     detach = new LiveBars(store, forming, { clock: () => now, log: vi.fn() }).attach(feed);

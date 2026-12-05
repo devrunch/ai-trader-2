@@ -160,7 +160,8 @@ function createRunner(config: AppConfig, services: ToolServices, limiter: Window
   };
   const planDeps = { account: (userId: string, symbol: string) => services.trader.account(userId, symbol), propose: (userId: string, action: AgentAction) => services.cards.propose(userId, action), id: () => randomUUID(),
     check: (input: TradePlanInput, at?: number) => services.plans.check(input, at), record: (userId: string, plan: TradePlanDto, check: PlanCheck | null, origin?: PlanOrigin) => services.plans.record(userId, plan, check, origin),
-    verdict: (setup: { symbol: string; skill: string | null; againstTrend: boolean | null }) => services.track.verdict(setup) };
+    verdict: (setup: { symbol: string; skill: string | null; againstTrend: boolean | null }) => services.track.verdict(setup),
+    calibrate: (stated: number) => services.track.calibrate(stated) };
   const loader = new ToolLoader();
   const all = [...buildReadTools(services, deps), ...buildIndicatorTools(services.indicators, deps), ...buildActionTools(services.cards, deps),
     ...buildCalcTool(deps), ...buildTradePlanTools(planDeps, deps), ...buildSkillTools(services.prompts, deps), ...buildPaperTools(services.trader, deps, { runs: services.runs, propose: (userId, action) => services.cards.propose(userId, action) }), ...buildTaskTools(services.tasks, deps), ...buildNewsTools(services.news, deps), ...buildWatchlistTools(services.watchlist, deps), ...buildMemoryTools(services.memory, deps), ...buildProfileTools(services.profile, deps), ...buildCalendarTools(services.calendar, deps), ...buildTrackRecordTools(services.track, deps),
@@ -258,14 +259,14 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
     { provide: TurnToolLog, useFactory: () => new TurnToolLog() },
     { provide: AgentProfileService, inject: [DB, AgentMemory],
       useFactory: (db: Database, memory: AgentMemory) => new AgentProfileService(new DrizzleProfileStore(db), new DrizzleSignalStore(db), memory, { id: randomUUID }, groupOf) },
-    { provide: ChatService, inject: [RUNNER, PromptRegistry, DB, LIMITER, APP_CONFIG, AgentProfileService, TurnToolLog],
-      useFactory: (runner: AgentRunner | null, prompts: PromptRegistry, db: Database, limiter: WindowLimiter, config: AppConfig, profile: AgentProfileService, toolLog: TurnToolLog) =>
-        new ChatService(runner, prompts, { turns: new DrizzleTurnStore(db), threads: new DrizzleThreadStore(db), memory: profile, toolLog }, limiter,
+    { provide: ChatService, inject: [RUNNER, PromptRegistry, DB, LIMITER, APP_CONFIG, AgentProfileService, TurnToolLog, PlanTrackRecord],
+      useFactory: (runner: AgentRunner | null, prompts: PromptRegistry, db: Database, limiter: WindowLimiter, config: AppConfig, profile: AgentProfileService, toolLog: TurnToolLog, track: PlanTrackRecord) =>
+        new ChatService(runner, prompts, { turns: new DrizzleTurnStore(db), threads: new DrizzleThreadStore(db), memory: profile, toolLog, lessons: () => track.lessons() }, limiter,
           { dailyTurns: config.AGENT_DAILY_TURNS, maxRounds: config.AGENT_MAX_ROUNDS, turnTimeoutMs: config.AGENT_TURN_TIMEOUT_MS, maxTokens: config.AGENT_MAX_TOKENS },
           { now: Date.now, id: randomUUID }) },
     { provide: Threads, inject: [DB], useFactory: (db: Database) => new Threads(new DrizzleThreadStore(db)) },
-    { provide: TradingDesk, inject: [DB, APP_CONFIG, MarketDataService, IndicatorService, NewsService, EconomicCalendar, PromptRegistry, VenueRouter, FundamentalsService, EventScorecards],
-      useFactory: (db: Database, config: AppConfig, market: MarketDataService, indicators: IndicatorService, news: NewsService, calendar: EconomicCalendar, prompts: PromptRegistry, venues: VenueRouter, fundamentals: FundamentalsService, scorecards: EventScorecards) => {
+    { provide: TradingDesk, inject: [DB, APP_CONFIG, MarketDataService, IndicatorService, NewsService, EconomicCalendar, PromptRegistry, VenueRouter, FundamentalsService, EventScorecards, PlanTrackRecord],
+      useFactory: (db: Database, config: AppConfig, market: MarketDataService, indicators: IndicatorService, news: NewsService, calendar: EconomicCalendar, prompts: PromptRegistry, venues: VenueRouter, fundamentals: FundamentalsService, scorecards: EventScorecards, track: PlanTrackRecord) => {
         const spec = config.DESK_MODEL ?? config.AGENT_MODEL;
         const model: DeskModel = spec ? new AiDeskModel(createLanguageModel(parseModelSpec(spec), config))
           : { generate: () => Promise.reject(new UnavailableError('The trading desk is off: set DESK_MODEL or AGENT_MODEL')) };
@@ -273,7 +274,8 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
         return new TradingDesk(new AsOfDeskData(market, { compute: request => indicators.compute(request) }, news, calendar, { get: (symbol, asOf) => fundamentals.get(symbol, { asOf }) }, { forEvents: (events, limit, asOf) => scorecards.forEvents(events, limit, asOf) }, deskMarketLine), model, new DrizzleDeskRunStore(db),
           { maxTokens: config.DESK_MAX_TOKENS, dailyRuns: config.DESK_DAILY_RUNS, minRewardRisk: 1.5, maxRiskPct: 0.5, defaultCash: 1_000_000 },
           { now: Date.now, id: randomUUID, skills: () => prompts.keys().filter(k => k.startsWith('skill-')).map(k => k.slice('skill-'.length)),
-            cash: async (userId, symbol) => (await routed.account(userId, symbol).catch(() => ({ initialCash: 1_000_000 }))).initialCash });
+            cash: async (userId, symbol) => (await routed.account(userId, symbol).catch(() => ({ initialCash: 1_000_000 }))).initialCash,
+            lessons: asOf => track.lessons(asOf) });
       } },
     { provide: DeskBacktests, inject: [DB, TradingDesk, MarketDataService],
       useFactory: (db: Database, desk: TradingDesk, market: MarketDataService) => new DeskBacktests(desk,

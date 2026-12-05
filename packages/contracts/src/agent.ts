@@ -91,6 +91,8 @@ export const TradePlanSchema = z.strictObject({
   checks: z.strictObject({ dailyTrend: z.enum(['up', 'down', 'flat']), hourlyTrend: z.enum(['up', 'down', 'flat']), againstTrend: z.boolean(), stopAtr: z.number() }).nullable().optional(),
   /** How the closest setup with enough graded plans has done; null when no setup has enough yet. */
   trackRecord: z.strictObject({ basis: z.string(), entered: z.number().int(), winRate: z.number().nullable(), avgR: z.number().nullable() }).nullable().optional(),
+  /** The model's stated confidence replaced by the win rate graded plans with that confidence achieved; null until there are enough. */
+  calibration: z.strictObject({ stated: z.number(), observed: z.number(), entered: z.number().int() }).nullable().optional(),
 });
 export type TradePlanDto = z.infer<typeof TradePlanSchema>;
 const TallySchema = z.strictObject({ plans: z.number().int(), entered: z.number().int(), wins: z.number().int(), winRate: z.number().nullable(), avgR: z.number().nullable(), totalR: z.number() });

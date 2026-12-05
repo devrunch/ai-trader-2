@@ -18,6 +18,7 @@ export function historyFixture() {
   const instruments = {
     getMapping: vi.fn<HistoryInstruments['getMapping']>().mockResolvedValue({ providerSymbol: 'TEST', providerToken: '1/256', volumeType: 'real' }),
     held: vi.fn<HistoryInstruments['held']>().mockResolvedValue(['NSE:TEST']),
+    continuousChain: vi.fn<HistoryInstruments['continuousChain']>().mockResolvedValue([]),
   };
   const history = vi.fn<MarketDataProvider['history']>().mockResolvedValue({ ok: true, data: [historyBar] });
   const provider: MarketDataProvider = { name: 'kite', history };
