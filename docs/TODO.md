@@ -20,6 +20,7 @@ Owner rule (2026-11-10): build everything that can be built now; anything that c
 | T12 | **Kite auto-login from a static IP** (CAPTCHA-free) | Worked from the old EC2 Elastic IP (2026-11-11); fails from the Coolify server's IP. Until fixed, connect Zerodha manually from `/admin` each day. Needs a static IP Zerodha accepts, or a different login path | P2-10c |
 | T13 | **Closing-auction calendar change on 2026-12-07** (auction moves to 15:30–15:40) | That date; the 15:50 data report flags any drift | P3-7 |
 | T14 | **Plan replay lands in the track record:** `plan-backfill` at 05:40 IST records the 13 XAUUSD desk trades (replay of 19 Oct–27 Nov), then `plan-grading` scores them; check `/api/v1/admin/track-record` | The 2026-12-01 05:40 IST run | self-improvement |
+| T15 | **Database slowdowns under market-hours load** (3 Dec 09:19-09:32 IST then a restart; 4 Dec 14:23-15:21 IST): read Admin, Logs for `Candle storage unavailable: <reason>` and `database connections exhausted`, then fix the cause (pool size, Postgres memory, or the slow query) | The next NSE session after 6 Dec; the reasons are logged since `596ae69` | ops |
 
 ## Known bugs (found in the UI review, 2026-11-10)
 
