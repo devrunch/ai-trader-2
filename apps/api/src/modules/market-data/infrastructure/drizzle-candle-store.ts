@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, lt, sql } from 'drizzle-orm';
 import { withTimeout } from '@aitrader/resilience';
 import { z } from 'zod';
-import type { Database } from '../../../shared/database';
+import { storageFailure, type Database } from '../../../shared/database';
 import { bars1d, bars1m } from '../../../shared/database/schema';
 import { UnavailableError, ValidationError } from '../../../shared/errors';
 import { InstrumentId } from '../../instruments/application/index';
@@ -95,6 +95,6 @@ export class DrizzleCandleStore implements CandleStore {
 
   private async query<T>(run: () => PromiseLike<T>, signal?: AbortSignal): Promise<T> {
     try { return await withTimeout(async abort => { abort.throwIfAborted(); return await run(); }, 5000, signal); }
-    catch { throw new UnavailableError('Candle storage unavailable'); }
+    catch (error) { throw new UnavailableError(`Candle storage unavailable: ${storageFailure(error)}`); }
   }
 }
