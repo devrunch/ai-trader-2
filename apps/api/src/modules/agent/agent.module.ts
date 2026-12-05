@@ -49,7 +49,7 @@ import { Watchlists } from '../watchlists/application/index';
 import { WatchlistsModule } from '../watchlists/watchlists.module';
 import { Notifications } from '../notifications/application/index';
 import { NotificationsModule } from '../notifications/notifications.module';
-import { CancelOrder, PlaceOrder, ReadPortfolio } from '../paper-trading/application/index';
+import { CancelOrder, PlaceOrder, ProtectPosition, ReadPortfolio } from '../paper-trading/application/index';
 import { PaperTradingModule } from '../paper-trading/paper-trading.module';
 import { ActionsController } from './api/actions.controller';
 import { ChatController } from './api/chat.controller';
@@ -198,9 +198,9 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
     { provide: LIMITER, inject: [REDIS], useFactory: (redis: Redis) => new RedisWindowLimiter(redis) },
     { provide: TRADE_JOURNAL, inject: [DB], useFactory: (db: Database): TradeJournal => new DrizzleTradeJournal(db) },
     { provide: DrizzleExecutionPrefs, inject: [DB], useFactory: (db: Database) => new DrizzleExecutionPrefs(db) },
-    { provide: VenueRouter, inject: [ReadPortfolio, PlaceOrder, CancelOrder, GetQuote, DrizzleExecutionPrefs, APP_CONFIG],
-      useFactory: (portfolio: ReadPortfolio, place: PlaceOrder, cancel: CancelOrder, quote: GetQuote, prefs: DrizzleExecutionPrefs, config: AppConfig) =>
-        new VenueRouter(new PaperVenue({ place, cancel, portfolio, quote }), new BrokerVenue(), prefs, { mode: config.EXECUTION_MODE, nodeEnv: config.NODE_ENV }) },
+    { provide: VenueRouter, inject: [ReadPortfolio, PlaceOrder, CancelOrder, ProtectPosition, GetQuote, DrizzleExecutionPrefs, APP_CONFIG],
+      useFactory: (portfolio: ReadPortfolio, place: PlaceOrder, cancel: CancelOrder, protect: ProtectPosition, quote: GetQuote, prefs: DrizzleExecutionPrefs, config: AppConfig) =>
+        new VenueRouter(new PaperVenue({ place, cancel, protect, portfolio, quote }), new BrokerVenue(), prefs, { mode: config.EXECUTION_MODE, nodeEnv: config.NODE_ENV }) },
     { provide: EXECUTION_SETTINGS, inject: [DrizzleExecutionPrefs, APP_CONFIG],
       useFactory: (prefs: DrizzleExecutionPrefs, config: AppConfig): ExecutionSettings => ({ mode: config.EXECUTION_MODE, allowed: config.EXECUTION_MODE === 'broker' && config.NODE_ENV !== 'production',
         enabled: userId => prefs.enabled(userId), set: (userId, value) => prefs.set(userId, value) }) },

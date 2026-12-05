@@ -114,3 +114,24 @@ describe('calibrated confidence', () => {
     expect(await tool?.call(ctx, input)).toMatchObject({ ok: true, data: { confidence: 0.65, calibration: null } });
   });
 });
+
+describe('the paper order behind a plan', () => {
+  const deps = { limiter: { take: () => Promise.resolve(true) }, audit: () => undefined };
+  const gold = { symbol: 'OANDA:XAUUSD', interval: '5', side: 'sell', entry: 3634.5, stopLoss: 3639.5, confidence: 0.6, rationale: 'Hourly downtrend continuation in London.' };
+
+  it('uses the first target that clears the 1.5R risk rule, so the order is not blocked at apply', async () => {
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 100_000, currency: 'USD' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d' }, deps);
+    await tool?.call(ctx, { ...gold, targets: [3630.8, 3624.5] });
+    expect(propose).toHaveBeenCalledWith('u1', expect.objectContaining({ kind: 'place-order', target: 3624.5 }));
+  });
+
+  it('refuses a plan whose best target is under 1.5R, saying where a target would need to be', async () => {
+    const propose = vi.fn((_u: string, action: AgentAction) => Promise.resolve(card(action)));
+    const [tool] = buildTradePlanTools({ account: () => Promise.resolve({ initialCash: 100_000, currency: 'USD' }), propose, id: () => '6f2b8a0e-4f7d-4a1b-9c0e-2d4f6a8b0c1d' }, deps);
+    const result = await tool?.call(ctx, { ...gold, targets: [3630.8] });
+    expect(result).toMatchObject({ ok: false });
+    expect(JSON.stringify(result)).toContain('the best target gives 0.74R; a paper order needs at least 1.5R (a target at or below 3627)');
+    expect(propose).not.toHaveBeenCalled();
+  });
+});

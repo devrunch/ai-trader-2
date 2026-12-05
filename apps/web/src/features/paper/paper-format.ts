@@ -25,7 +25,7 @@ const REJECTIONS: Record<PaperRejectReason, string> = {
   PRICE_BAND: 'the price is too far from the last price', TRIGGER_INVALID: 'the trigger is on the wrong side of the price',
   MAX_ORDER_VALUE: 'the order is larger than the order limit', MAX_POSITION_VALUE: 'the position would exceed its limit',
   MAX_OPEN_POSITIONS: 'too many open positions', DAILY_LOSS_LIMIT: 'today’s loss limit is reached',
-  SHORT_DELIVERY: 'delivery sells need holdings', OPTION_WRITING: 'option writing isn’t supported', INSUFFICIENT_MARGIN: 'not enough margin',
+  SHORT_DELIVERY: 'delivery sells need holdings', OPTION_WRITING: 'this option’s strike could not be read, so it can’t be written', INSUFFICIENT_MARGIN: 'not enough margin',
 };
 
 export function describeOrder(order: PaperOrder): string {

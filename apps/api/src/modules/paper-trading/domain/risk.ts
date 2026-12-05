@@ -1,5 +1,5 @@
 import type { PaperOrderType, PaperProduct, PaperRejectReason, PaperSide } from '@aitrader/contracts';
-import { marginRate } from './margin';
+import { marginRate, SHORT_OPTION_RATE } from './margin';
 import { exposureIncrease } from './position';
 import type { Segment } from './segment';
 
@@ -35,6 +35,8 @@ export interface RiskInput {
   openPositions: number;
   dayPnl: number;
   availableMargin: number;
+  /** The option's strike; writing an option without one is refused, as its margin cannot be worked out. */
+  strike: number | null;
 }
 
 export type RiskResult = { ok: true } | { ok: false; reason: PaperRejectReason };
@@ -62,8 +64,10 @@ export function checkRisk(input: RiskInput, limits: RiskLimits): RiskResult {
   if (after * price * weight > limits.maxPositionValue) return reject('MAX_POSITION_VALUE');
   if (input.position === 0 && input.openPositions >= limits.maxOpenPositions) return reject('MAX_OPEN_POSITIONS');
   if (input.dayPnl <= -limits.maxDailyLoss) return reject('DAILY_LOSS_LIMIT');
-  if (input.segment === 'options' && input.side === 'sell') return reject('OPTION_WRITING');
-  if (increase * price * marginRate(input.segment, input.product) > input.availableMargin) return reject('INSUFFICIENT_MARGIN');
+  const writing = input.segment === 'options' && input.side === 'sell';
+  if (writing && input.strike === null) return reject('OPTION_WRITING');
+  const perUnit = writing && input.strike !== null ? price + SHORT_OPTION_RATE * input.strike : price * marginRate(input.segment, input.product);
+  if (increase * perUnit > input.availableMargin) return reject('INSUFFICIENT_MARGIN');
   return { ok: true };
 }
 

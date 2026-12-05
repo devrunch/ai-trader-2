@@ -46,7 +46,8 @@ export function useCancelPaperOrder() {
     onSettled: () => client.invalidateQueries({ queryKey: ['paper'] }) });
 }
 
-export interface TicketValues { side: PaperSide; type: Extract<PaperOrderType, 'market' | 'limit'>; product: Extract<PaperProduct, 'MIS' | 'CNC'>; quantity: string; limitPrice: string }
+/** Prices are kept as typed; an empty stop-loss or target means none. `quantity` is in lots when the instrument trades in lots. */
+export interface TicketValues { side: PaperSide; type: PaperOrderType; product: PaperProduct; quantity: string; limitPrice: string; triggerPrice: string; stopLoss: string; target: string }
 
 const newClientId = (): string => `web-${crypto.randomUUID()}`;
 
@@ -54,9 +55,9 @@ const newClientId = (): string => `web-${crypto.randomUUID()}`;
  * Order ticket state. One clientOrderId per order: a double submit or a retry of the same order reuses it (FR-PT-3), and it
  * changes only after the server answered. Orders are never queued offline (E9): no automatic retry.
  */
-export function useOrderTicket(symbol: string, initialSide: PaperSide = 'buy') {
+export function useOrderTicket(symbol: string, initialSide: PaperSide = 'buy', lotSize = 1) {
   const client = useQueryClient();
-  const [values, setValues] = useState<TicketValues>({ side: initialSide, type: 'market', product: 'MIS', quantity: '1', limitPrice: '' });
+  const [values, setValues] = useState<TicketValues>({ side: initialSide, type: 'market', product: 'MIS', quantity: '1', limitPrice: '', triggerPrice: '', stopLoss: '', target: '' });
   const [clientOrderId, setClientOrderId] = useState(newClientId);
   const place = useMutation({ retry: 0,
     mutationFn: (request: PaperPlaceOrderRequest) => apiFetch('v1/paper/orders', { method: 'POST', body: request, schema: PaperOrderResponseSchema }),
@@ -64,8 +65,13 @@ export function useOrderTicket(symbol: string, initialSide: PaperSide = 'buy') {
     onSettled: () => client.invalidateQueries({ queryKey: ['paper'] }) });
   const update = (patch: Partial<TicketValues>) => { setValues(current => ({ ...current, ...patch })); };
   const submit = () => {
+    const priced = (value: string) => (value.trim() === '' ? undefined : Number(value));
+    const stopLoss = priced(values.stopLoss); const target = priced(values.target);
     const request: PaperPlaceOrderRequest = { clientOrderId, instrumentId: symbol, side: values.side, type: values.type, product: values.product,
-      quantity: Number(values.quantity), ...(values.type === 'limit' ? { limitPrice: Number(values.limitPrice) } : {}) };
+      quantity: Math.round(Number(values.quantity) * lotSize),
+      ...(values.type === 'limit' || values.type === 'stop_limit' ? { limitPrice: Number(values.limitPrice) } : {}),
+      ...(values.type === 'stop' || values.type === 'stop_limit' ? { triggerPrice: Number(values.triggerPrice) } : {}),
+      ...(stopLoss === undefined ? {} : { stopLoss }), ...(target === undefined ? {} : { target }) };
     place.mutate(request);
   };
   return { values, update, submit, place };

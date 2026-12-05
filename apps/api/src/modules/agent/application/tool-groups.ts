@@ -9,7 +9,7 @@ export const TOOL_GROUPS = {
   screening: ['scanUniverse', 'watchScreen', 'listUniverse', 'getWatchlist', 'addToWatchlist', 'removeFromWatchlist'],
   events: ['getEventScorecard', 'watchEvent'],
   'news-deep': ['getSentiment', 'getCrowd', 'watchNews'],
-  execution: ['placePaperOrder', 'cancelPaperOrder', 'closePaperPosition', 'createAlert', 'scheduleTask', 'watchMove', 'listTasks', 'cancelTask'],
+  execution: ['placePaperOrder', 'cancelPaperOrder', 'closePaperPosition', 'setPaperStopTarget', 'createAlert', 'scheduleTask', 'watchMove', 'listTasks', 'cancelTask'],
   chart: ['proposeChartAction', 'proposeDrawing', 'proposePineScript', 'showCustomView'],
   strategies: ['runBacktest', 'saveStrategy', 'getTrackRecord'],
   research: ['getFundamentals', 'getDepth', 'webSearch'],

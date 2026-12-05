@@ -10,7 +10,7 @@ import { TerminalLayout } from '../layout/terminal-layout';
 import { ConnectionIndicator, LiveChart, useDrawingStore } from '../../features/chart';
 import { IndicatorPicker, IndicatorTemplatesMenu } from '../../features/indicators';
 import { InstrumentBadge, IntervalPicker, Watchlist, useWatchlistEdit } from '../../features/terminal';
-import { OrderDialog, TradingPanel } from '../../features/paper';
+import { ChartPositions, OrderDialog, TradingPanel } from '../../features/paper';
 import { ChatPanel } from '../../features/chat';
 import { NewsPanel } from '../../features/news';
 import { DepthPanel } from '../../features/depth';
@@ -48,7 +48,7 @@ export function TerminalPage() {
       <ConnectionIndicator /><Divider /><NotificationBell onOpenSymbol={chatActions.openSymbol} /><CompactNav /><ThemeToggle /></div>
   </div>;
   return <>
-    <TerminalLayout requestedWidget={panel} toolbar={toolbar} chart={<LiveChart symbol={symbol} interval={interval} />} bottom={<TradingPanel symbol={symbol} onTrade={setTicket} />}
+    <TerminalLayout requestedWidget={panel} toolbar={toolbar} chart={<LiveChart symbol={symbol} interval={interval} overlay={priceToY => <ChartPositions symbol={symbol} priceToY={priceToY} />} />} bottom={<TradingPanel symbol={symbol} onTrade={setTicket} />}
       widgets={{ watchlist: <Watchlist onAdd={() => { setAdding(true); }} />, depth: <DepthPanel symbol={symbol} />, assistant: <div className="h-full p-3"><ChatPanel actions={chatActions} /></div>, alerts: <AlertsPanel symbol={symbol} interval={interval} onOpenSymbol={chatActions.openSymbol} />, news: <NewsPanel symbol={symbol} onOpenSymbol={chatActions.openSymbol} />, options: <OptionsPanel symbol={symbol} /> }} />
     {ticket && <OrderDialog symbol={symbol} side={ticket} onClose={() => { setTicket(null); }} />}
     {adding && <SymbolSearchDialog initial="" onClose={() => { setAdding(false); }} onSelect={(id) => { watchlist.add.mutate(id); }} />}

@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { Providers } from '../../app/providers';
-import { OrderDialog, TradingPanel } from './index';
+import { ChartPositions, OrderDialog, TradingPanel } from './index';
 
 const account = { id: 'a', currency: 'INR', initialCash: 1e6, cash: 999_970, usedMargin: 3000, available: 996_970, realisedPnl: 0, charges: 30 };
 const order = (patch: Record<string, unknown> = {}) => ({
@@ -13,6 +13,9 @@ const order = (patch: Record<string, unknown> = {}) => ({
 });
 const position = { instrumentId: 'NSE:INFY', currency: 'INR', product: 'MIS', quantity: 10, averagePrice: 1490, realisedPnl: 0, lastPrice: 1500, unrealisedPnl: 100, squareOffAt: 2 };
 const placed: Array<Record<string, unknown>> = [];
+const protects: Array<Record<string, unknown>> = [];
+const instrument = (patch: Record<string, unknown> = {}) => ({ instrument: { id: 'NSE:INFY', description: 'Infosys', exchange: 'NSE', type: 'stock', currency: 'INR', status: 'active', ticker: 'INFY',
+  timezone: 'Asia/Kolkata', session: '0915-1530', pricescale: 100, minmov: 5, lotSize: 1, hasIntraday: true, volumeType: 'real', aliases: [], ...patch } });
 let cancelled = 0;
 const server = setupServer(
   http.get('/api/v1/paper/accounts', () => HttpResponse.json({ accounts: [account] })),
@@ -23,10 +26,16 @@ const server = setupServer(
     if (typeof body === 'object' && body !== null) placed.push({ ...body });
     return HttpResponse.json({ order: order({ status: 'rejected', rejectReason: 'MARKET_CLOSED', type: 'market', limitPrice: null }) }, { status: 201 });
   }),
+  http.get('/api/v1/instruments/:id', () => HttpResponse.json(instrument())),
+  http.post('/api/v1/paper/positions/protect', async ({ request }) => {
+    const body = await request.json();
+    if (typeof body === 'object' && body !== null) protects.push({ ...body });
+    return HttpResponse.json({ orders: [] });
+  }),
   http.post('/api/v1/paper/orders/:id/cancel', () => { cancelled++; return HttpResponse.json({ order: order({ status: 'cancelled', closeReason: 'USER' }) }); }),
 );
 beforeAll(() => { server.listen(); });
-beforeEach(() => { placed.length = 0; cancelled = 0; });
+beforeEach(() => { placed.length = 0; protects.length = 0; cancelled = 0; });
 afterEach(() => { cleanup(); server.resetHandlers(); });
 afterAll(() => { server.close(); });
 
@@ -125,4 +134,61 @@ it('shows "Skipped: <reason>" instead of fills and P&L for a trade the assistant
   expect(row.textContent).toContain('Skipped: Backtest out-of-sample return was negative');
   expect(row.textContent).not.toContain('entry');
   expect(row.textContent).not.toContain('pending');
+});
+
+const exit = (type: 'stop' | 'limit', price: number) => order({ id: `00000000-0000-4000-8000-0000000000${type === 'stop' ? 'b1' : 'b2'}`, side: 'sell', type,
+  limitPrice: type === 'limit' ? price : null, triggerPrice: type === 'stop' ? price : null, parentOrderId: '00000000-0000-4000-8000-0000000000aa' });
+
+it('shows the stop and target of a position, and closes it at market only after a second click', async () => {
+  server.use(http.get('/api/v1/paper/orders', () => HttpResponse.json({ orders: [exit('stop', 1470), exit('limit', 1530)] })));
+  render(<Providers><TradingPanel symbol="NSE:INFY" onTrade={vi.fn()} /></Providers>);
+  const row = await screen.findByRole('row', { name: /NSE:INFY MIS 10/ });
+  await waitFor(() => { expect(row.textContent).toContain('₹1,470.00'); });
+  expect(row.textContent).toContain('₹1,530.00');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(placed).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm close' }));
+  await waitFor(() => { expect(placed).toHaveLength(1); });
+  expect(placed[0]).toMatchObject({ instrumentId: 'NSE:INFY', side: 'sell', type: 'market', product: 'MIS', quantity: 10 });
+});
+
+it('sets a stop loss and target on an open position, and closes part of it', async () => {
+  render(<Providers><TradingPanel symbol="NSE:INFY" onTrade={vi.fn()} /></Providers>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop / target' }));
+  fireEvent.change(screen.getByLabelText('Stop loss'), { target: { value: '1475' } });
+  fireEvent.change(screen.getByLabelText('Target'), { target: { value: '1540' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => { expect(protects).toEqual([{ instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1475, target: 1540 }]); });
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop / target' }));
+  fireEvent.change(screen.getByLabelText('Close quantity'), { target: { value: '4' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Close part' }));
+  await waitFor(() => { expect(placed).toEqual([expect.objectContaining({ side: 'sell', type: 'market', quantity: 4 })]); });
+});
+
+it('places an SL-M order in lots with a stop loss and target, offering NRML for futures', async () => {
+  server.use(http.get('/api/v1/instruments/:id', () => HttpResponse.json(instrument({ id: 'NSE:NIFTYZ2026', type: 'futures', lotSize: 65 }))));
+  render(<Providers><OrderDialog symbol="NSE:NIFTY1!" side="sell" onClose={vi.fn()} /></Providers>);
+  fireEvent.change(await screen.findByLabelText('Lots'), { target: { value: '2' } });
+  expect(screen.getByText('= 130 units (lot 65)')).toBeDefined();
+  fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'stop' } });
+  fireEvent.change(screen.getByLabelText('Product'), { target: { value: 'NRML' } });
+  fireEvent.change(screen.getByLabelText('Trigger price'), { target: { value: '25800' } });
+  fireEvent.change(screen.getByLabelText('Stop loss'), { target: { value: '25850' } });
+  fireEvent.change(screen.getByLabelText('Target'), { target: { value: '25700' } });
+  expect(screen.getByText('Risk 50.00 per unit · reward:risk 2.00')).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Place paper sell' }));
+  await waitFor(() => { expect(placed).toHaveLength(1); });
+  expect(placed[0]).toMatchObject({ instrumentId: 'NSE:NIFTY1!', side: 'sell', type: 'stop', product: 'NRML', quantity: 130, triggerPrice: 25800, stopLoss: 25850, target: 25700 });
+  expect(placed[0]).not.toHaveProperty('limitPrice');
+});
+
+it('draws the position, its stop and target and working orders on the chart, with close and cancel on the lines', async () => {
+  server.use(http.get('/api/v1/paper/orders', () => HttpResponse.json({ orders: [exit('stop', 1470), order({ id: '00000000-0000-4000-8000-0000000000c1', limitPrice: 1480 })] })));
+  render(<Providers><div style={{ position: 'relative' }}><ChartPositions symbol="NSE:INFY" priceToY={() => 120} /></div></Providers>);
+  expect(await screen.findByText('Long 10 MIS · +100.00')).toBeDefined();
+  expect(await screen.findByText('Stop ₹1,470.00')).toBeDefined();
+  expect(screen.getByText('Buy 10 limit @ ₹1,480.00')).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Close' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel Buy 10 limit @ ₹1,480.00' }));
+  await waitFor(() => { expect(cancelled).toBe(1); });
 });

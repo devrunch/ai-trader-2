@@ -1,6 +1,7 @@
 import type { PaperPlaceOrderRequest } from '@aitrader/contracts';
 import { ConflictError, ValidationError } from '../../../shared/errors';
 import { accountTermsFor } from '../domain/currency';
+import { strikeOf } from '../domain/margin';
 import { matchAtPrice } from '../domain/matching';
 import { InvalidOrderError, validateOrder } from '../domain/order';
 import { checkRisk, type RiskLimits } from '../domain/risk';
@@ -77,7 +78,7 @@ export class PlaceOrder {
       position: positions.find(p => p.instrumentId === instrument.id && p.product === request.product)?.quantity ?? 0,
       openPositions: positions.filter(p => p.quantity !== 0).length,
       dayPnl: session ? await tx.netPnlSince(session.open) : 0,
-      availableMargin: account.cash - marginInUse(positions, open),
+      availableMargin: account.cash - marginInUse(positions, open), strike: strikeOf(instrument.id),
     }, input.limits);
     return {
       id: this.deps.ids(), accountId: input.accountId, clientOrderId: request.clientOrderId, instrumentId: instrument.id, segment, tick: instrument.tick,

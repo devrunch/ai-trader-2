@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { checkRisk, DEFAULT_RISK_LIMITS, type RiskInput } from './risk';
-import { marginRate, usedMargin } from './margin';
+import { marginRate, strikeOf, usedMargin } from './margin';
 import { orderExpiresAt, squareOffAt } from './session-rules';
 
 const input = (patch: Partial<RiskInput> = {}): RiskInput => ({
   side: 'buy', type: 'limit', product: 'MIS', quantity: 10, limitPrice: 100, triggerPrice: null, segment: 'equity',
-  marketOpen: true, afterMisCutoff: false, lastPrice: 100, position: 0, openPositions: 0, dayPnl: 0, availableMargin: 1_000_000, ...patch,
+  marketOpen: true, afterMisCutoff: false, lastPrice: 100, position: 0, openPositions: 0, dayPnl: 0, availableMargin: 1_000_000, strike: null, ...patch,
 });
 const reason = (patch: Partial<RiskInput>) => { const result = checkRisk(input(patch), DEFAULT_RISK_LIMITS); return result.ok ? null : result.reason; };
 
@@ -55,11 +55,25 @@ describe('risk gates FR-PT-4 (pure, fail closed)', () => {
     expect(reason({ dayPnl: -50_000, side: 'sell', position: 10 })).toBeNull();
   });
 
-  it('refuses delivery short sales and option writing', () => {
+  it('refuses delivery short sales, and option writing only when the strike is unknown', () => {
     expect(reason({ product: 'CNC', side: 'sell', position: 5 })).toBe('SHORT_DELIVERY');
     expect(reason({ product: 'CNC', side: 'sell', position: 10 })).toBeNull();
     expect(reason({ segment: 'options', product: 'NRML', side: 'sell' })).toBe('OPTION_WRITING');
     expect(reason({ segment: 'options', product: 'NRML', side: 'sell', position: 10 })).toBeNull();
+  });
+
+  it('lets an option be written against premium plus 10% of the strike value as margin', () => {
+    const write = { segment: 'options' as const, product: 'NRML' as const, side: 'sell' as const, quantity: 65, limitPrice: 100, lastPrice: 100, strike: 25_000 };
+    expect(reason({ ...write, availableMargin: 169_000 })).toBeNull();
+    expect(reason({ ...write, availableMargin: 168_000 })).toBe('INSUFFICIENT_MARGIN');
+  });
+
+  it('reads the strike from an option symbol and blocks it for a written position', () => {
+    expect(strikeOf('NSE:NIFTY261229C25000')).toBe(25_000);
+    expect(strikeOf('NSE:BANKNIFTY261229P52500.5')).toBe(52_500.5);
+    expect(strikeOf('NSE:NIFTYZ2026')).toBeNull();
+    expect(usedMargin([{ instrumentId: 'NSE:NIFTY261229C25000', quantity: -65, averagePrice: 100, segment: 'options', product: 'NRML' }], [])).toBe(169_000);
+    expect(usedMargin([{ instrumentId: 'NSE:NIFTY261229C25000', quantity: 65, averagePrice: 100, segment: 'options', product: 'NRML' }], [])).toBe(6500);
   });
 
   it('rejects when the margin for the added exposure exceeds what is available', () => {

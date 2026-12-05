@@ -10,7 +10,7 @@ import { ResolveInstrument } from '../instruments/application/index';
 import { MarketDataModule } from '../market-data/market-data.module';
 import { GetQuote, MarketDataService, RequestSubscription } from '../market-data/application/index';
 import { PaperController } from './api/paper.controller';
-import { CancelOrder, PlaceOrder, ReadPortfolio } from './application';
+import { CancelOrder, PlaceOrder, ProtectPosition, ReadPortfolio } from './application';
 import { MatchOpenOrders } from './application/match-open-orders';
 import { DEFAULT_PAPER_SETTINGS, type PaperDeps } from './application/paper-settings';
 import { PAPER_MARKET, type PaperMarket } from './application/ports/paper-market';
@@ -42,6 +42,8 @@ const warn = (message: string, detail: Record<string, unknown>) => { logger.warn
     { provide: PlaceOrder, inject: [PAPER_STORE, PAPER_MARKET, PAPER_DEPS],
       useFactory: (store: PaperStore, market: PaperMarket, deps: PaperDeps) => new PlaceOrder(store, market, deps) },
     { provide: CancelOrder, inject: [PAPER_STORE, PAPER_DEPS], useFactory: (store: PaperStore, deps: PaperDeps) => new CancelOrder(store, deps) },
+    { provide: ProtectPosition, inject: [PAPER_STORE, PAPER_MARKET, PAPER_DEPS],
+      useFactory: (store: PaperStore, market: PaperMarket, deps: PaperDeps) => new ProtectPosition(store, market, deps) },
     { provide: ReadPortfolio, inject: [PAPER_STORE, PAPER_MARKET, PAPER_DEPS],
       useFactory: (store: PaperStore, market: PaperMarket, deps: PaperDeps) => new ReadPortfolio(store, market, deps) },
     { provide: MatchOpenOrders, inject: [PAPER_STORE, PAPER_MARKET, PAPER_DEPS],
@@ -51,6 +53,6 @@ const warn = (message: string, detail: Record<string, unknown>) => { logger.warn
     { provide: PaperJobsRegistration, inject: [JobScheduler, MatchOpenOrders, SquareOff],
       useFactory: (scheduler: JobScheduler, match: MatchOpenOrders, squareOff: SquareOff) => new PaperJobsRegistration(scheduler, match, squareOff) },
   ],
-  exports: [ReadPortfolio, PlaceOrder, CancelOrder],
+  exports: [ReadPortfolio, PlaceOrder, CancelOrder, ProtectPosition],
 })
 export class PaperTradingModule {}

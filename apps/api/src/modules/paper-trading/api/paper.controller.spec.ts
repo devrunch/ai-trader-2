@@ -10,7 +10,7 @@ import { configureApp } from '../../../app.setup';
 import { GlobalExceptionFilter } from '../../../shared/errors';
 import { CurrentUser } from '../../auth/application/index';
 import { CsrfHeaderGuard, SessionGuard } from '../../auth/api/index';
-import { CancelOrder, PlaceOrder, ReadPortfolio, type InCurrency, type OrderRecord } from '../application';
+import { CancelOrder, PlaceOrder, ProtectPosition, ReadPortfolio, type InCurrency, type OrderRecord } from '../application';
 import { PaperController } from './paper.controller';
 
 const userId = '00000000-0000-4000-8000-000000000007';
@@ -24,18 +24,18 @@ const body = { clientOrderId: 'web-1', instrumentId: 'NSE:INFY', side: 'buy', ty
 
 describe('paper API FR-PT-1, FR-PT-3, NFR-SC-1', () => {
   let app: INestApplication<Server>;
-  const place = { execute: vi.fn() }; const cancel = { execute: vi.fn() };
+  const place = { execute: vi.fn() }; const cancel = { execute: vi.fn() }; const protect = { execute: vi.fn() };
   const read = { account: vi.fn(), accounts: vi.fn(), orders: vi.fn(), positions: vi.fn(), fills: vi.fn() };
   const current = { execute: vi.fn() };
   const http = () => request(app.getHttpServer());
   const signedIn = (r: request.Test) => r.set('Cookie', 'aitrader_session=s1');
 
   beforeEach(async () => {
-    for (const mock of [place.execute, cancel.execute, read.account, read.accounts, read.orders, read.positions, read.fills, current.execute]) mock.mockReset();
+    for (const mock of [place.execute, cancel.execute, protect.execute, read.account, read.accounts, read.orders, read.positions, read.fills, current.execute]) mock.mockReset();
     current.execute.mockImplementation((id: string | undefined) => Promise.resolve(id === 's1' ? { id: userId, username: 'trader', role: 'user' } : null));
     const module = await Test.createTestingModule({ controllers: [PaperController], providers: [
       GlobalExceptionFilter, SessionGuard, CsrfHeaderGuard, { provide: CurrentUser, useValue: current },
-      { provide: PlaceOrder, useValue: place }, { provide: CancelOrder, useValue: cancel }, { provide: ReadPortfolio, useValue: read },
+      { provide: PlaceOrder, useValue: place }, { provide: CancelOrder, useValue: cancel }, { provide: ReadPortfolio, useValue: read }, { provide: ProtectPosition, useValue: protect },
       { provide: PinoLogger, useValue: new PinoLogger({ pinoHttp: { level: 'silent' } }) },
     ] }).compile();
     app = module.createNestApplication(); configureApp(app); await app.init();
@@ -83,6 +83,16 @@ describe('paper API FR-PT-1, FR-PT-3, NFR-SC-1', () => {
     const response = await signedIn(http().post(`/api/v1/paper/orders/${orderId}/cancel`)).set('X-Requested-With', 'aitrader').expect(200);
     expect(response.body).toMatchObject({ order: { status: 'cancelled', closeReason: 'USER' } });
     expect(cancel.execute).toHaveBeenCalledWith(userId, orderId);
+  });
+
+  it('sets a stop-loss and target on a position, removing a level sent as null', async () => {
+    protect.execute.mockResolvedValue([{ ...record, side: 'sell', type: 'stop', limitPrice: null, triggerPrice: 1470, parentOrderId: orderId }]);
+    const request = { instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1470, target: null };
+    await signedIn(http().post('/api/v1/paper/positions/protect')).send(request).expect(400);
+    await signedIn(http().post('/api/v1/paper/positions/protect')).set('X-Requested-With', 'aitrader').send({ ...request, stopLoss: -1 }).expect(422);
+    const response = await signedIn(http().post('/api/v1/paper/positions/protect')).set('X-Requested-With', 'aitrader').send(request).expect(200);
+    expect(response.body).toMatchObject({ orders: [{ type: 'stop', triggerPrice: 1470 }] });
+    expect(protect.execute).toHaveBeenCalledWith(userId, request);
   });
 
   it('lists open orders on request', async () => {

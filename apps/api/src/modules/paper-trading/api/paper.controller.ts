@@ -1,8 +1,8 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { PaperPlaceOrderRequestSchema, type PaperAccount, type PaperFill, type PaperOrder, type PaperPosition } from '@aitrader/contracts';
+import { PaperPlaceOrderRequestSchema, PaperProtectRequestSchema, type PaperAccount, type PaperFill, type PaperOrder, type PaperPosition } from '@aitrader/contracts';
 import { CsrfHeaderGuard, SessionGuard } from '../../auth/api/index';
-import { CancelOrder, PlaceOrder, ReadPortfolio } from '../application';
+import { CancelOrder, PlaceOrder, ProtectPosition, ReadPortfolio } from '../application';
 import { FillsQuerySchema, OrderIdSchema, OrdersQuerySchema, toFillDto, toOrderDto, toPositionDto } from './paper.dto';
 
 type AuthRequest = Request & { authUser?: { id: string } };
@@ -17,7 +17,7 @@ function userOf(request: AuthRequest): string {
 @UseGuards(SessionGuard)
 export class PaperController {
   constructor(@Inject(PlaceOrder) private readonly place: PlaceOrder, @Inject(CancelOrder) private readonly cancelOrder: CancelOrder,
-    @Inject(ReadPortfolio) private readonly portfolio: ReadPortfolio) {}
+    @Inject(ReadPortfolio) private readonly portfolio: ReadPortfolio, @Inject(ProtectPosition) private readonly protect: ProtectPosition) {}
 
   @Get('account')
   async account(@Req() request: AuthRequest): Promise<{ account: PaperAccount }> {
@@ -50,6 +50,11 @@ export class PaperController {
   @Get('positions')
   async positions(@Req() request: AuthRequest): Promise<{ positions: PaperPosition[] }> {
     return { positions: (await this.portfolio.positions(userOf(request))).map(toPositionDto) };
+  }
+
+  @Post('positions/protect') @HttpCode(200) @UseGuards(CsrfHeaderGuard)
+  async protectPosition(@Req() request: AuthRequest, @Body() raw: unknown): Promise<{ orders: PaperOrder[] }> {
+    return { orders: (await this.protect.execute(userOf(request), PaperProtectRequestSchema.parse(raw))).map(toOrderDto) };
   }
 
   @Get('fills')

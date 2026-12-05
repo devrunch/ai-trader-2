@@ -1,4 +1,4 @@
-import type { AgentTradeDto, PaperPlaceOrderRequest } from '@aitrader/contracts';
+import type { AgentTradeDto, PaperPlaceOrderRequest, PaperProtectRequest } from '@aitrader/contracts';
 import { ValidationError } from '../../../shared/errors';
 import type { AgentTask } from '../domain/agent-task';
 import type { BacktestNote } from '../domain/auto-trade';
@@ -65,6 +65,7 @@ export class AgentTrader {
   }
 
   cancel(userId: string, orderId: string): Promise<unknown> { return this.desk.cancel(userId, orderId); }
+  protect(userId: string, request: PaperProtectRequest): Promise<unknown> { return this.desk.protect(userId, request); }
 
   positions(userId: string): ReturnType<TradingDesk['positions']> { return this.desk.positions(userId); }
 

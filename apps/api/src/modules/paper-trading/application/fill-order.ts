@@ -58,20 +58,45 @@ export async function fillOrder(tx: PaperUnitOfWork, order: OrderRecord, facts: 
   return true;
 }
 
-// An entry with a stop-loss or target gets exit orders; an exit filling, or the position going flat, cancels the remaining exits.
+/** A position's open stop-loss and target: exits carry a parent order id. */
+export function exitsOf(open: readonly OrderRecord[], instrumentId: string, product: OrderRecord['product']): OrderRecord[] {
+  return open.filter(o => o.parentOrderId !== null && o.instrumentId === instrumentId && o.product === product);
+}
+
+/**
+ * Replaces a position's exits with one stop-loss and one target covering all of it, cancelling each other (OCO). A null level is left out.
+ * `parent` names the order they hang from; `clientPrefix` keeps their client ids unique.
+ */
+export async function replaceExits(tx: PaperUnitOfWork, input: { position: PositionRecord; current: readonly OrderRecord[]; parent: OrderRecord; clientPrefix: string;
+  stopLoss: number | null; target: number | null; price: number | null; at: number }, deps: PaperDeps): Promise<void> {
+  for (const exit of input.current) await tx.closeOrder(exit.id, { status: 'cancelled', closeReason: 'OCO' }, input.at);
+  if (input.position.quantity === 0) return;
+  const side = input.position.quantity > 0 ? 'sell' : 'buy';
+  const base = { ...input.parent, side, quantity: Math.abs(input.position.quantity), stopLoss: null, target: null, triggered: false, parentOrderId: input.parent.id,
+    referencePrice: input.price, fillPrice: null, filledAt: null, placedAt: input.at, updatedAt: input.at,
+    status: 'open', rejectReason: null, closeReason: null } as const;
+  if (input.stopLoss !== null) {
+    await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${input.clientPrefix}#sl`, type: 'stop', limitPrice: null, triggerPrice: input.stopLoss });
+  }
+  if (input.target !== null) {
+    await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${input.clientPrefix}#tp`, type: 'limit', limitPrice: input.target, triggerPrice: null });
+  }
+}
+
+/**
+ * A position has at most one stop-loss and one target, covering all of it. An exit filling, or the position going flat, cancels the rest;
+ * an entry bringing its own levels replaces them; any other fill resizes them to the new position.
+ */
 async function settleExits(tx: PaperUnitOfWork, order: OrderRecord, position: PositionRecord, facts: FillFacts, deps: PaperDeps): Promise<void> {
-  const open = await tx.openOrders();
-  const stale = open.filter(o => o.parentOrderId !== null && ((order.parentOrderId !== null && o.parentOrderId === order.parentOrderId)
-    || (position.quantity === 0 && o.instrumentId === order.instrumentId && o.product === order.product)));
-  for (const exit of stale) await tx.closeOrder(exit.id, { status: 'cancelled', closeReason: 'OCO' }, facts.at);
-  if (order.parentOrderId !== null || position.quantity === 0) return;
-  const side = order.side === 'buy' ? 'sell' : 'buy';
-  const base = { ...order, side, stopLoss: null, target: null, triggered: false, parentOrderId: order.id, referencePrice: facts.price,
-    fillPrice: null, filledAt: null, placedAt: facts.at, updatedAt: facts.at, status: 'open', rejectReason: null, closeReason: null } as const;
-  if (order.stopLoss !== null) {
-    await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${order.clientOrderId}#sl`, type: 'stop', limitPrice: null, triggerPrice: order.stopLoss });
+  const current = exitsOf(await tx.openOrders(), order.instrumentId, order.product);
+  if (order.parentOrderId !== null || position.quantity === 0) {
+    for (const exit of current) await tx.closeOrder(exit.id, { status: 'cancelled', closeReason: 'OCO' }, facts.at);
+    return;
   }
-  if (order.target !== null) {
-    await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${order.clientOrderId}#tp`, type: 'limit', limitPrice: order.target, triggerPrice: null });
-  }
+  const closing = position.quantity > 0 ? 'sell' : 'buy';
+  const kept = (type: OrderRecord['type']) => current.find(e => e.type === type && e.side === closing);
+  const stopLoss = order.stopLoss ?? kept('stop')?.triggerPrice ?? null;
+  const target = order.target ?? kept('limit')?.limitPrice ?? null;
+  if (current.length === 0 && stopLoss === null && target === null) return;
+  await replaceExits(tx, { position, current, parent: order, clientPrefix: order.clientOrderId, stopLoss, target, price: facts.price, at: facts.at }, deps);
 }

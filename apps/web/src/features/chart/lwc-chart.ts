@@ -46,6 +46,7 @@ export function createLwcChart(container: HTMLElement, timeZone: string, showSec
       candles.applyOptions({ upColor: colors.up, downColor: colors.down, wickUpColor: colors.up, wickDownColor: colors.down });
     },
     addIndicatorSeries: options => addIndicatorSeries(chart, options),
+    priceToY: price => candles.priceToCoordinate(price),
     remove: () => { chart.remove(); },
   };
 }

@@ -1,4 +1,4 @@
-import type { PaperPlaceOrderRequest } from '@aitrader/contracts';
+import type { PaperPlaceOrderRequest, PaperProtectRequest } from '@aitrader/contracts';
 import { UnavailableError } from '../../../shared/errors';
 import { assertExecutionMode, chooseVenueKind, type ExecutionMode, type VenueKind } from '../domain/venue';
 
@@ -14,6 +14,8 @@ export interface ExecutionVenue {
   readonly kind: VenueKind;
   place(userId: string, request: PaperPlaceOrderRequest): Promise<unknown>;
   cancel(userId: string, orderId: string): Promise<unknown>;
+  /** Sets or moves an open position's stop-loss and target (one of each, covering all of it). */
+  protect(userId: string, request: PaperProtectRequest): Promise<unknown>;
   positions(userId: string): Promise<VenuePosition[]>;
   /** Starting cash and currency of the account this symbol settles in. */
   account(userId: string, symbol: string): Promise<{ initialCash: number; currency: string }>;
@@ -28,6 +30,7 @@ export class BrokerVenue implements ExecutionVenue {
   private refuse(): Promise<never> { return Promise.reject(new UnavailableError('Broker execution is not implemented', { reason: 'BROKER_NOT_IMPLEMENTED' })); }
   place(): Promise<never> { return this.refuse(); }
   cancel(): Promise<never> { return this.refuse(); }
+  protect(): Promise<never> { return this.refuse(); }
   positions(): Promise<never> { return this.refuse(); }
   account(): Promise<never> { return this.refuse(); }
   orders(): Promise<never> { return this.refuse(); }
@@ -54,7 +57,8 @@ export class VenueRouter {
   routed(): Omit<ExecutionVenue, 'kind'> {
     const via = <T>(userId: string, use: (v: ExecutionVenue) => Promise<T>): Promise<T> => this.forUser(userId).then(use);
     return {
-      place: (u, r) => via(u, v => v.place(u, r)), cancel: (u, id) => via(u, v => v.cancel(u, id)), positions: u => via(u, v => v.positions(u)),
+      place: (u, r) => via(u, v => v.place(u, r)), cancel: (u, id) => via(u, v => v.cancel(u, id)), protect: (u, r) => via(u, v => v.protect(u, r)),
+      positions: u => via(u, v => v.positions(u)),
       account: (u, s) => via(u, v => v.account(u, s)), orders: u => via(u, v => v.orders(u)), fills: u => via(u, v => v.fills(u)),
       price: symbol => this.paper.price(symbol),
     };

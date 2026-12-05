@@ -7,6 +7,8 @@ import { Skeleton } from '../../shared/ui/skeleton';
 import { OrderTicket } from './order-ticket';
 import { TradeJournal, useAgentTrades } from './trade-journal';
 import { formatMoney, formatPnl } from './paper-format';
+import { CloseButton, ProtectDialog } from './position-actions';
+import { exitsOf } from './use-position-actions';
 import { useCancelPaperOrder, useOpenPaperOrders, usePaperAccounts, usePaperFills, usePaperPositions } from './use-paper';
 
 type Query<T> = { isPending: boolean; isError: boolean; error: unknown; data: T | undefined; refetch: () => unknown };
@@ -60,7 +62,7 @@ export function TradingPanel({ symbol, onTrade }: { symbol: string; onTrade: (si
     </div>
     <div role="tabpanel" className="min-h-0 flex-1 overflow-auto">
       {tab === 'positions' && <Loaded query={positions} isEmpty={d => d.positions.length === 0} empty="No positions yet. Use Buy or Sell to place a paper order.">
-        {d => <PositionsTable rows={d.positions} />}</Loaded>}
+        {d => <PositionsTable rows={d.positions} orders={orders.data?.orders ?? []} />}</Loaded>}
       {tab === 'orders' && <Loaded query={orders} isEmpty={d => d.orders.length === 0} empty="No working orders.">
         {d => <OrdersTable rows={d.orders} />}</Loaded>}
       {tab === 'history' && <Loaded query={fills} isEmpty={d => d.fills.length === 0} empty="No trades yet.">
@@ -93,17 +95,29 @@ function Table({ head, children }: { head: string[]; children: ReactNode }) {
   </table>;
 }
 
-function PositionsTable({ rows }: { rows: PaperPosition[] }) {
-  return <Table head={['Symbol', 'Product', 'Qty', 'Avg price', 'Last', 'Unrealised P&L', 'Realised P&L']}>
-    {rows.map(p => <tr key={`${p.instrumentId}:${p.product}`}>
-      <td className="font-semibold">{p.instrumentId}</td><td className="text-muted-foreground">{p.product}</td>
-      <td className={`num ${p.quantity > 0 ? 'text-up' : p.quantity < 0 ? 'text-down' : 'text-muted-foreground'}`}>{p.quantity === 0 ? 'closed' : String(p.quantity)}</td>
-      <td className="num">{formatMoney(p.averagePrice, p.currency)}</td>
-      <td className="num">{p.lastPrice === null ? '—' : formatMoney(p.lastPrice, p.currency)}</td>
-      <td className={`num ${tone(p.unrealisedPnl)}`}>{p.unrealisedPnl === null ? 'no price' : formatPnl(p.unrealisedPnl, p.currency)}</td>
-      <td className={`num ${tone(p.realisedPnl)}`}>{formatPnl(p.realisedPnl, p.currency)}</td>
-    </tr>)}
-  </Table>;
+function PositionsTable({ rows, orders }: { rows: PaperPosition[]; orders: PaperOrder[] }) {
+  const [editing, setEditing] = useState<PaperPosition | null>(null);
+  return <>
+    <Table head={['Symbol', 'Product', 'Qty', 'Avg price', 'Last', 'Stop', 'Target', 'Unrealised P&L', 'Realised P&L', '']}>
+      {rows.map(p => {
+        const { stop, target } = exitsOf(orders, p);
+        return <tr key={`${p.instrumentId}:${p.product}`}>
+          <td className="font-semibold">{p.instrumentId}</td><td className="text-muted-foreground">{p.product}</td>
+          <td className={`num ${p.quantity > 0 ? 'text-up' : p.quantity < 0 ? 'text-down' : 'text-muted-foreground'}`}>{p.quantity === 0 ? 'closed' : String(p.quantity)}</td>
+          <td className="num">{formatMoney(p.averagePrice, p.currency)}</td>
+          <td className="num">{p.lastPrice === null ? '—' : formatMoney(p.lastPrice, p.currency)}</td>
+          <td className="num text-muted-foreground">{stop?.triggerPrice ? formatMoney(stop.triggerPrice, p.currency) : '—'}</td>
+          <td className="num text-muted-foreground">{target?.limitPrice ? formatMoney(target.limitPrice, p.currency) : '—'}</td>
+          <td className={`num ${tone(p.unrealisedPnl)}`}>{p.unrealisedPnl === null ? 'no price' : formatPnl(p.unrealisedPnl, p.currency)}</td>
+          <td className={`num ${tone(p.realisedPnl)}`}>{formatPnl(p.realisedPnl, p.currency)}</td>
+          <td className="whitespace-nowrap">{p.quantity !== 0 && <span className="inline-flex gap-1">
+            <Button size="xs" variant="outline" onClick={() => { setEditing(p); }}>Stop / target</Button><CloseButton position={p} />
+          </span>}</td>
+        </tr>;
+      })}
+    </Table>
+    {editing && <ProtectDialog position={editing} orders={orders} onClose={() => { setEditing(null); }} />}
+  </>;
 }
 
 function OrdersTable({ rows }: { rows: PaperOrder[] }) {

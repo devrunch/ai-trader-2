@@ -21,6 +21,8 @@ export interface TradePlanDeps {
 }
 
 const INDIA = new Set(['NSE', 'BSE', 'NFO', 'BFO', 'MCX', 'CDS']);
+/** The paper risk check refuses an entry whose target pays less than this; the order uses the first target that clears it. */
+const MIN_ORDER_REWARD_RISK = 1.5;
 /** Confidence cap for a setup whose graded plans lose on average. */
 const WEAK_SETUP_CONFIDENCE = 0.35;
 const pct = (n: number | null): string => (n === null ? 'n/a' : `${String(Math.round(n * 100))}%`);
@@ -47,6 +49,14 @@ export function buildTradePlanTools(d: TradePlanDeps, deps: GuardDeps): Array<Gu
 export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePlanInput, origin?: PlanOrigin): Promise<TradePlanDto> {
   const geometry = planGeometry(asked);
   if (!geometry.ok) throw new ValidationError(`Trade plan levels do not fit: ${geometry.reason}`);
+  const orderTarget = geometry.rewards.find(r => r.rewardRisk >= MIN_ORDER_REWARD_RISK);
+  if (!orderTarget) {
+    const best = Math.max(...geometry.rewards.map(r => r.rewardRisk));
+    const buy = asked.side === 'buy';
+    const needed = Math.round((asked.entry + (buy ? 1 : -1) * MIN_ORDER_REWARD_RISK * geometry.riskPerUnit) * 100) / 100;
+    throw new ValidationError(`Trade plan not shown: the best target gives ${String(best)}R; a paper order needs at least ${String(MIN_ORDER_REWARD_RISK)}R `
+      + `(a target at or ${buy ? 'above' : 'below'} ${String(needed)})`);
+  }
   const check = d.check ? await d.check(asked, origin?.at).catch(() => null) : null;
   if (check?.problem) throw new ValidationError(`Trade plan not shown: ${check.problem}`);
   const verdict = d.verdict && origin?.source !== 'replay' ? await d.verdict({ symbol: asked.symbol, skill: asked.skill ?? null, againstTrend: check?.againstTrend ?? null }).catch(() => null) : null;
@@ -63,7 +73,7 @@ export async function buildPlan(d: TradePlanDeps, userId: string, asked: TradePl
   const exchange = input.symbol.split(':')[0] ?? '';
   const product = INDIA.has(exchange) && input.horizon !== 'intraday' ? 'CNC' : 'MIS';
   const orderCard = size ? await d.propose(userId, { kind: 'place-order', symbol: input.symbol, side: input.side, type: 'limit', product,
-    quantity: size.quantity, limitPrice: input.entry, stopLoss: input.stopLoss, target: input.targets[0], rationale: input.rationale.slice(0, 500), clientOrderId: null }).catch(() => null) : null;
+    quantity: size.quantity, limitPrice: input.entry, stopLoss: input.stopLoss, target: orderTarget.price, rationale: input.rationale.slice(0, 500), clientOrderId: null }).catch(() => null) : null;
   const plan: TradePlanDto = { ...input, id: origin?.id ?? d.id(), riskPerUnit: geometry.riskPerUnit, rewards: geometry.rewards,
     sizing: size && account ? { ...size, currency: account.currency } : null, orderCard,
     checks: check ? { dailyTrend: check.daily, hourlyTrend: check.hourly, againstTrend: check.againstTrend, stopAtr: check.stopAtr } : null,

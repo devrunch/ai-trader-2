@@ -1,9 +1,10 @@
-import type { PaperPlaceOrderRequest } from '@aitrader/contracts';
+import type { PaperPlaceOrderRequest, PaperProtectRequest } from '@aitrader/contracts';
 import type { ExecutionVenue, VenueFill, VenueOrder, VenuePosition } from '../application/execution-venue';
 
 interface PaperServices {
   place: { execute(userId: string, request: PaperPlaceOrderRequest): Promise<unknown> };
   cancel: { execute(userId: string, orderId: string): Promise<unknown> };
+  protect: { execute(userId: string, request: PaperProtectRequest): Promise<unknown> };
   portfolio: {
     positions(userId: string): Promise<VenuePosition[]>;
     accountForInstrument(userId: string, symbol: string): Promise<{ initialCash: number; currency: string }>;
@@ -19,6 +20,7 @@ export class PaperVenue implements ExecutionVenue {
   constructor(private readonly s: PaperServices) {}
   place(userId: string, request: PaperPlaceOrderRequest): Promise<unknown> { return this.s.place.execute(userId, request); }
   cancel(userId: string, orderId: string): Promise<unknown> { return this.s.cancel.execute(userId, orderId); }
+  protect(userId: string, request: PaperProtectRequest): Promise<unknown> { return this.s.protect.execute(userId, request); }
   positions(userId: string): Promise<VenuePosition[]> { return this.s.portfolio.positions(userId); }
   account(userId: string, symbol: string): Promise<{ initialCash: number; currency: string }> { return this.s.portfolio.accountForInstrument(userId, symbol); }
   orders(userId: string): Promise<VenueOrder[]> { return this.s.portfolio.orders(userId, { openOnly: false, limit: 200 }); }

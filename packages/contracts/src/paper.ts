@@ -32,6 +32,11 @@ export const PaperPlaceOrderRequestSchema = z.strictObject({
   limitPrice: price.optional(), triggerPrice: price.optional(), stopLoss: price.optional(), target: price.optional(),
 });
 export type PaperPlaceOrderRequest = z.infer<typeof PaperPlaceOrderRequestSchema>;
+/** Sets or moves the stop-loss and target of an open position: a level left out stays, null removes it. */
+export const PaperProtectRequestSchema = z.strictObject({
+  instrumentId: z.string().trim().min(3).max(80), product: z.enum(PAPER_PRODUCTS), stopLoss: price.nullable().optional(), target: price.nullable().optional(),
+});
+export type PaperProtectRequest = z.infer<typeof PaperProtectRequestSchema>;
 
 export const PaperOrderSchema = z.strictObject({
   id: z.string(), clientOrderId: z.string(), instrumentId: z.string(), currency: z.string(),

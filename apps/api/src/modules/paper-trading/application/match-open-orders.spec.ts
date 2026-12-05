@@ -69,6 +69,22 @@ describe('MatchOpenOrders FR-PT-2, NFR-RB-4', () => {
     expect(store.state.positions[0]).toMatchObject({ quantity: 0, realisedPnl: 200 });
   });
 
+  it('keeps one stop and one target covering the whole position: adding or reducing resizes them, a new entry with its own stop replaces it', async () => {
+    const exits = () => store.state.orders.filter(o => o.parentOrderId !== null && o.status === 'open').map(o => [o.type, o.side, o.quantity, o.triggerPrice ?? o.limitPrice]);
+    const market = (patch: Partial<PaperPlaceOrderRequest>) => place.execute('user-1', request({ type: 'market', limitPrice: undefined, ...patch }));
+    await market({ stopLoss: 1480, target: 1520 });
+    expect(exits()).toEqual([['stop', 'sell', 10, 1480], ['limit', 'sell', 10, 1520]]);
+    await market({ clientOrderId: 'c-2', quantity: 5 });
+    expect(exits()).toEqual([['stop', 'sell', 15, 1480], ['limit', 'sell', 15, 1520]]);
+    await market({ clientOrderId: 'c-3', side: 'sell', quantity: 5 });
+    expect(exits()).toEqual([['stop', 'sell', 10, 1480], ['limit', 'sell', 10, 1520]]);
+    await market({ clientOrderId: 'c-4', quantity: 5, stopLoss: 1470 });
+    expect(exits()).toEqual([['stop', 'sell', 15, 1470], ['limit', 'sell', 15, 1520]]);
+    await market({ clientOrderId: 'c-5', side: 'sell', quantity: 15 });
+    expect(exits()).toEqual([]);
+    expect(store.state.positions[0]).toMatchObject({ quantity: 0 });
+  });
+
   it('ignores bars at or after an order expires', async () => {
     const order = await place.execute('user-1', request({}));
     market.bars.set(INFY.id, [{ ...bar(1, 1480, 1480, 1480, 1480), time: order.expiresAt }]);

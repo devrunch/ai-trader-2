@@ -7,7 +7,7 @@ import { buildCalcTool, buildCalendarTools, buildNewsTools, buildPaperTools, bui
 const ctx = { userId: 'u1', conversationId: '7d9f0a2e-0000-4000-8000-000000000001', turnId: 'turn-abcdef12' };
 const tenAm = Date.parse('2026-11-11T10:00:00+05:30');
 const deps = { limiter: { take: () => Promise.resolve(true) }, audit: () => undefined, clock: () => tenAm };
-const desk = (patch: Record<string, unknown> = {}) => ({ place: vi.fn().mockResolvedValue({ id: 'o1' }), cancel: vi.fn(), positions: vi.fn().mockResolvedValue([]),
+const desk = (patch: Record<string, unknown> = {}) => ({ place: vi.fn().mockResolvedValue({ id: 'o1' }), cancel: vi.fn(), protect: vi.fn().mockResolvedValue([]), positions: vi.fn().mockResolvedValue([]),
   account: vi.fn().mockResolvedValue({ initialCash: 1_000_000, currency: 'INR' }), orders: vi.fn().mockResolvedValue([]), price: vi.fn().mockResolvedValue(1500), ...patch });
 const journal = () => { const rows: TradeRow[] = []; return { rows, add: (r: TradeRow) => { rows.push(r); return Promise.resolve(); },
   countSince: (taskId: string) => Promise.resolve(rows.filter(r => r.taskId === taskId).length), list: () => Promise.resolve(rows) }; };
@@ -339,3 +339,11 @@ describe('getEconomicCalendar with a symbol', () => {
     expect(await tool?.call(ctx, { days: 3 })).toEqual({ ok: true, data: [event('CPI m/m', 'USD')] });
   });
 });
+
+it('sets the stop-loss and target of an open paper position through the venue, keeping a level that is left out', async () => {
+  const d = desk();
+  const tool = byName(buildPaperTools(trader(d), deps), 'setPaperStopTarget');
+  expect(await tool?.call(ctx, { symbol: 'NSE:INFY', product: 'MIS', stopLoss: 1470 })).toMatchObject({ ok: true });
+  expect(d.protect).toHaveBeenCalledWith('u1', { instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1470 });
+});
+

@@ -26,6 +26,8 @@ export interface ChartLike {
   applyColors(colors: ChartColors): void;
   /** Pane 0 is the price pane, 1 volume; indicator panes follow. */
   addIndicatorSeries(options: IndicatorSeriesOptions): IndicatorSeriesLike;
+  /** The vertical pixel of a price on the price pane, or null when it is off the scale. */
+  priceToY(price: number): number | null;
   remove(): void;
 }
 

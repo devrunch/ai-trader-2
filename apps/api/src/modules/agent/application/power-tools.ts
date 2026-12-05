@@ -91,6 +91,11 @@ export function buildPaperTools(trader: AgentTrader, deps: GuardDeps, background
       } }, deps),
     guardedTool({ name: 'cancelPaperOrder', description: 'Cancel one of the user\'s working PAPER orders by id (ids are in getPortfolio).',
       input: z.strictObject({ orderId: z.string().min(1).max(64) }), run: (o, ctx) => trader.cancel(ctx.userId, o.orderId) }, deps),
+    guardedTool({ name: 'setPaperStopTarget', description: 'Set or move the stop-loss and target of an open PAPER position: one of each covers the whole position and '
+      + 'cancels the other when it fills. Leave a level out to keep it, null removes it. A stop must be on the losing side of the price, a target on the winning side.',
+      input: z.strictObject({ symbol: SYMBOL, product: z.enum(PAPER_PRODUCTS).default('MIS'), stopLoss: z.number().positive().nullable().optional(), target: z.number().positive().nullable().optional() }),
+      run: (o, ctx) => trader.protect(ctx.userId, { instrumentId: o.symbol, product: o.product,
+        ...(o.stopLoss === undefined ? {} : { stopLoss: o.stopLoss }), ...(o.target === undefined ? {} : { target: o.target }) }) }, deps),
     guardedTool({ name: 'closePaperPosition', description: 'Close an open PAPER position at market.',
       input: z.strictObject({ symbol: SYMBOL, product: z.enum(PAPER_PRODUCTS).default('MIS') }),
       run: async (o, ctx) => {
