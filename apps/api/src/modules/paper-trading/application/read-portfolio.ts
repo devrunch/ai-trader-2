@@ -1,4 +1,5 @@
 import type { PaperAccount } from '@aitrader/contracts';
+import { fillReason, type FillReasonKind } from '../domain/close-reason';
 import { accountTermsFor } from '../domain/currency';
 import { roundMoney } from '../domain/money';
 import { unrealisedPnl } from '../domain/position';
@@ -6,6 +7,11 @@ import { marginInUse } from './margin-in-use';
 import type { PaperDeps } from './paper-settings';
 import type { PaperMarket } from './ports/paper-market';
 import type { AccountRecord, FillRecord, InCurrency, OrderRecord, PaperStore, PositionRecord } from './ports/paper-store';
+
+type FillReason = { kind: FillReasonKind; note: string | null };
+/** Recent orders read to explain fills; a fill older than these is shown as the user's own. */
+const ORDERS_BEHIND_FILLS = 1000;
+const UNKNOWN: FillReason = { kind: 'you', note: null };
 
 export type MarkedPosition = InCurrency<PositionRecord> & { lastPrice: number | null; unrealisedPnl: number | null };
 
@@ -37,8 +43,13 @@ export class ReadPortfolio {
     return rows.sort((x, y) => y.placedAt - x.placedAt).slice(0, filter.limit);
   }
 
-  async fills(userId: string, limit: number): Promise<InCurrency<FillRecord>[]> {
-    const rows = await this.each(userId, a => this.store.fills(a.id, limit));
+  /** Each fill with why it traded, read from the order behind it. */
+  async fills(userId: string, limit: number): Promise<Array<InCurrency<FillRecord> & { reason: FillReason }>> {
+    const rows = await this.each(userId, async a => {
+      const [fills, orders] = await Promise.all([this.store.fills(a.id, limit), this.store.orders(a.id, { openOnly: false, limit: ORDERS_BEHIND_FILLS })]);
+      const byId = new Map(orders.map(o => [o.id, o]));
+      return fills.map(f => { const order = byId.get(f.orderId); return { ...f, reason: order ? fillReason(order) : UNKNOWN }; });
+    });
     return rows.sort((x, y) => y.filledAt - x.filledAt).slice(0, limit);
   }
 

@@ -54,7 +54,7 @@ export async function fillOrder(tx: PaperUnitOfWork, order: OrderRecord, facts: 
     charges: roundMoney(account.charges + charges.total) });
   await settleExits(tx, order, next, facts, deps);
   deps.events?.filled({ userId: account.userId, instrumentId: order.instrumentId, side: order.side, quantity: order.quantity, price: facts.price,
-    realised, clientOrderId: order.clientOrderId });
+    realised, clientOrderId: order.clientOrderId, note: order.note });
   return true;
 }
 
@@ -73,7 +73,7 @@ export async function replaceExits(tx: PaperUnitOfWork, input: { position: Posit
   if (input.position.quantity === 0) return;
   const side = input.position.quantity > 0 ? 'sell' : 'buy';
   const base = { ...input.parent, side, quantity: Math.abs(input.position.quantity), stopLoss: null, target: null, triggered: false, parentOrderId: input.parent.id,
-    referencePrice: input.price, fillPrice: null, filledAt: null, placedAt: input.at, updatedAt: input.at,
+    referencePrice: input.price, fillPrice: null, note: null, filledAt: null, placedAt: input.at, updatedAt: input.at,
     status: 'open', rejectReason: null, closeReason: null } as const;
   if (input.stopLoss !== null) {
     await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${input.clientPrefix}#sl`, type: 'stop', limitPrice: null, triggerPrice: input.stopLoss });

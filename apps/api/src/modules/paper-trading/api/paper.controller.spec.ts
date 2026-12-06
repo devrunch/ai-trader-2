@@ -18,7 +18,7 @@ const orderId = '00000000-0000-4000-8000-0000000000aa';
 const record: InCurrency<OrderRecord> = {
   id: orderId, accountId: 'acct', currency: 'INR', clientOrderId: 'web-1', instrumentId: 'NSE:INFY', segment: 'equity', tick: 0.05, side: 'buy', type: 'limit',
   product: 'MIS', quantity: 10, limitPrice: 1490, triggerPrice: null, stopLoss: null, target: null, status: 'open', triggered: false,
-  rejectReason: null, closeReason: null, parentOrderId: null, referencePrice: 1500, fillPrice: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1,
+  rejectReason: null, closeReason: null, parentOrderId: null, note: null, referencePrice: 1500, fillPrice: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1,
 };
 const body = { clientOrderId: 'web-1', instrumentId: 'NSE:INFY', side: 'buy', type: 'limit', product: 'MIS', quantity: 10, limitPrice: 1490 };
 

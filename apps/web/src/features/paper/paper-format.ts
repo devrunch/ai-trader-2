@@ -1,4 +1,4 @@
-import type { PaperOrder, PaperRejectReason } from '@aitrader/contracts';
+import type { PaperFill, PaperOrder, PaperRejectReason } from '@aitrader/contracts';
 
 const formats = new Map<string, Intl.NumberFormat>();
 /** Rupees in lakh grouping, everything else Western; FX-sized prices keep five decimals. */
@@ -34,3 +34,11 @@ export function describeOrder(order: PaperOrder): string {
   if (order.status === 'filled' && order.fillPrice !== null) return `${what} filled at ${formatMoney(order.fillPrice, order.currency)}.`;
   return `${what} is ${order.status}.`;
 }
+
+const WHY: Record<PaperFill['reason']['kind'], string> = {
+  stop: 'Stop loss hit', target: 'Target hit', 'square-off': 'Intraday square-off (MIS closes at 15:20 IST)', assistant: 'Assistant', you: 'You',
+};
+
+/** Why a trade happened, as one short line; the assistant's own reason follows its name. */
+export const fillWhy = (reason: PaperFill['reason']): string => (reason.kind === 'assistant' && reason.note ? `Assistant: ${reason.note}` : WHY[reason.kind]);
+

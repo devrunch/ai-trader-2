@@ -4,7 +4,7 @@ import { PaperAccountSchema, PaperOrderSchema, PaperPlaceOrderRequestSchema } fr
 const order = {
   id: 'o1', clientOrderId: 'c1', instrumentId: 'NSE:INFY', currency: 'INR', side: 'buy', type: 'limit', product: 'MIS', quantity: 10,
   limitPrice: 1500, triggerPrice: null, stopLoss: null, target: null, status: 'open', triggered: false,
-  rejectReason: null, closeReason: null, parentOrderId: null, fillPrice: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1,
+  rejectReason: null, closeReason: null, parentOrderId: null, fillPrice: null, note: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1,
 };
 
 describe('paper trading contracts (FR-PT-1, FR-PT-3)', () => {

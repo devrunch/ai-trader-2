@@ -73,7 +73,7 @@ export function buildPaperTools(trader: AgentTrader, deps: GuardDeps, background
         .refine(o => o.type === 'market' || o.limitPrice !== undefined, { message: 'limit orders need limitPrice', path: ['limitPrice'] }),
       run: async (o, ctx) => {
         const clientOrderId = orderId(ctx);
-        if (await trader.isReducing(ctx.userId, o)) return trader.exit(ctx.userId, o, clientOrderId);
+        if (await trader.isReducing(ctx.userId, o)) return trader.exit(ctx.userId, { ...o, ...(o.rationale ? { note: o.rationale } : {}) }, clientOrderId);
         const run = background?.runs.get(ctx.conversationId);
         const meta = { taskId: run?.task.id ?? null, trigger: run ? `${run.task.title}: ${run.reason}` : 'chat request', skill: o.skill ?? null, rationale: o.rationale ?? '',
           backtest: run?.backtest?.summary ?? null, clientOrderId };
@@ -96,12 +96,13 @@ export function buildPaperTools(trader: AgentTrader, deps: GuardDeps, background
       input: z.strictObject({ symbol: SYMBOL, product: z.enum(PAPER_PRODUCTS).default('MIS'), stopLoss: z.number().positive().nullable().optional(), target: z.number().positive().nullable().optional() }),
       run: (o, ctx) => trader.protect(ctx.userId, { instrumentId: o.symbol, product: o.product,
         ...(o.stopLoss === undefined ? {} : { stopLoss: o.stopLoss }), ...(o.target === undefined ? {} : { target: o.target }) }) }, deps),
-    guardedTool({ name: 'closePaperPosition', description: 'Close an open PAPER position at market.',
-      input: z.strictObject({ symbol: SYMBOL, product: z.enum(PAPER_PRODUCTS).default('MIS') }),
+    guardedTool({ name: 'closePaperPosition', description: 'Close an open PAPER position at market. Give the reason in plain words: the user sees it next to the trade in History.',
+      input: z.strictObject({ symbol: SYMBOL, product: z.enum(PAPER_PRODUCTS).default('MIS'), reason: z.string().trim().min(10).max(300) }),
       run: async (o, ctx) => {
         const position = (await trader.positions(ctx.userId)).find(p => p.instrumentId === o.symbol && p.product === o.product && p.quantity !== 0);
         if (!position) throw new ValidationError(`No open ${o.product} position in ${o.symbol}`);
-        return trader.exit(ctx.userId, { symbol: o.symbol, side: position.quantity > 0 ? 'sell' : 'buy', type: 'market', product: o.product, quantity: Math.abs(position.quantity) }, orderId(ctx));
+        return trader.exit(ctx.userId, { symbol: o.symbol, side: position.quantity > 0 ? 'sell' : 'buy', type: 'market', product: o.product, quantity: Math.abs(position.quantity),
+          note: o.reason }, orderId(ctx));
       } }, deps),
   ];
 }

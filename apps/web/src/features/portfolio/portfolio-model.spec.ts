@@ -4,9 +4,10 @@ import { ownerOf, positionOwner, splitResults } from './portfolio-model';
 
 const order = (id: string, clientOrderId: string, instrumentId = 'NSE:RELIANCE', over: Partial<PaperOrder> = {}): PaperOrder => ({
   id, clientOrderId, instrumentId, currency: 'INR', side: 'buy', type: 'market', product: 'MIS', quantity: 10, limitPrice: null, triggerPrice: null, stopLoss: null, target: null,
-  status: 'filled', triggered: false, rejectReason: null, closeReason: null, parentOrderId: null, fillPrice: 100, placedAt: 1, expiresAt: 2, filledAt: 1, updatedAt: 1, ...over });
+  status: 'filled', triggered: false, rejectReason: null, closeReason: null, parentOrderId: null, fillPrice: 100, note: null, placedAt: 1, expiresAt: 2, filledAt: 1, updatedAt: 1, ...over });
 const fill = (orderId: string, realisedPnl: number, instrumentId = 'NSE:RELIANCE'): PaperFill => ({
-  id: `f-${orderId}`, orderId, instrumentId, currency: 'INR', side: 'sell', product: 'MIS', quantity: 10, price: 100, slippage: 0, charges: {} as PaperFill['charges'], realisedPnl, filledAt: 2 });
+  id: `f-${orderId}`, orderId, instrumentId, currency: 'INR', side: 'sell', product: 'MIS', quantity: 10, price: 100, slippage: 0, charges: {} as PaperFill['charges'], realisedPnl, filledAt: 2,
+  reason: { kind: 'you', note: null } });
 
 it('tells the assistant\'s orders from the user\'s, and leaves square-offs to the position\'s owner', () => {
   expect(ownerOf('agent-1')).toBe('ai');

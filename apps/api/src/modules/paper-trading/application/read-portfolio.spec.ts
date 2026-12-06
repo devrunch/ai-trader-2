@@ -32,6 +32,6 @@ describe('ReadPortfolio FR-PT-1, FR-PT-7', () => {
     const { read } = await setup();
     expect((await read.orders('user-1', { openOnly: true, limit: 50 })).map(o => o.clientOrderId)).toEqual(['b']);
     expect(await read.orders('user-1', { openOnly: false, limit: 50 })).toHaveLength(2);
-    expect(await read.fills('user-1', 50)).toEqual([expect.objectContaining({ price: 1500, quantity: 10 })]);
+    expect(await read.fills('user-1', 50)).toEqual([expect.objectContaining({ price: 1500, quantity: 10, reason: { kind: 'you', note: null } })]);
   });
 });

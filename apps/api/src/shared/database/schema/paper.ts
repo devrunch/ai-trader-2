@@ -28,6 +28,8 @@ export const paperOrders = pgTable('paper_orders', {
   rejectReason: text('reject_reason', { enum: PAPER_REJECT_REASONS }), closeReason: text('close_reason', { enum: PAPER_CLOSE_REASONS }),
   parentOrderId: uuid('parent_order_id').references((): AnyPgColumn => paperOrders.id, { onDelete: 'cascade' }),
   referencePrice: price('reference_price'), fillPrice: price('fill_price'),
+  /** Why the order was placed, as its author gave it (the assistant must give one to close a position). */
+  note: text('note'),
   placedAt: at('placed_at').notNull(), expiresAt: at('expires_at').notNull(), filledAt: at('filled_at'), updatedAt: at('updated_at').notNull(),
 }, t => [
   // FR-PT-3: the idempotency key.

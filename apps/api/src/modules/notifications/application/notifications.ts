@@ -34,13 +34,16 @@ export class Notifications {
 }
 
 const price = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export interface FillEvent { userId: string; instrumentId: string; side: 'buy' | 'sell'; quantity: number; price: number; realised: number; clientOrderId: string }
+export interface FillEvent { userId: string; instrumentId: string; side: 'buy' | 'sell'; quantity: number; price: number; realised: number; clientOrderId: string;
+  /** The reason the order's author gave (the assistant always gives one when it closes a position). */
+  note: string | null }
 
 /** One line a trader reads at a glance: what filled and why, and the realised P&L when it closed something. */
 export function describeFill(e: FillEvent): { title: string; body: string | null } {
   const why = e.clientOrderId.endsWith('#sl') ? 'Stop hit' : e.clientOrderId.endsWith('#tp') ? 'Target hit'
-    : e.clientOrderId.startsWith('squareoff#') ? 'Squared off' : e.clientOrderId.startsWith('agent-') ? 'Assistant order filled' : 'Order filled';
+    : e.clientOrderId.startsWith('squareoff#') ? 'Intraday square-off (MIS closes at 15:20 IST)' : e.clientOrderId.startsWith('agent-') ? 'Assistant order filled' : 'Order filled';
   const title = `${why}: ${e.side === 'buy' ? 'bought' : 'sold'} ${String(e.quantity)} ${e.instrumentId} at ${price.format(e.price)}`;
-  const body = e.realised === 0 ? null : `Realised P&L ${e.realised > 0 ? '+' : '−'}${price.format(Math.abs(e.realised))} (paper)`;
+  const pnl = e.realised === 0 ? null : `Realised P&L ${e.realised > 0 ? '+' : '−'}${price.format(Math.abs(e.realised))} (paper)`;
+  const body = [e.note ? `Why: ${e.note}.` : null, pnl].filter(Boolean).join(' ') || null;
   return { title, body };
 }

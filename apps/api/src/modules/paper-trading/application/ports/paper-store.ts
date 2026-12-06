@@ -42,6 +42,8 @@ export interface OrderRecord {
   /** The last price at placement, used to value a working market order. */
   referencePrice: number | null;
   fillPrice: number | null;
+  /** Why the order was placed, as its author gave it. */
+  note: string | null;
   placedAt: number;
   expiresAt: number;
   filledAt: number | null;

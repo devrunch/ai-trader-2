@@ -16,6 +16,8 @@ export interface TradeJournal {
 export interface OrderInput {
   symbol: string; side: 'buy' | 'sell'; type: 'market' | 'limit'; product: PaperPlaceOrderRequest['product'];
   quantity: number; limitPrice?: number | undefined; stopLoss?: number | undefined; target?: number | undefined;
+  /** Why, shown with the trade in History. */
+  note?: string | undefined;
 }
 export interface EntryPolicy { blocks: string[]; backtestSkip: string | null }
 export interface TradeMeta { taskId: string | null; trigger: string; skill: string | null; rationale: string; backtest: string | null; clientOrderId: string }
@@ -36,7 +38,7 @@ async function todayEntries(desk: TradingDesk, userId: string, currency: string,
 
 const request = (o: OrderInput, clientOrderId: string): PaperPlaceOrderRequest => ({ clientOrderId, instrumentId: o.symbol, side: o.side, type: o.type, product: o.product,
   quantity: o.quantity, ...(o.limitPrice === undefined ? {} : { limitPrice: o.limitPrice }), ...(o.stopLoss === undefined ? {} : { stopLoss: o.stopLoss }),
-  ...(o.target === undefined ? {} : { target: o.target }) });
+  ...(o.target === undefined ? {} : { target: o.target }), ...(o.note === undefined || o.note === '' ? {} : { note: o.note.slice(0, 300) }) });
 
 /** Every order the assistant sends: entries pass the risk gate and are written to the trade journal; exits go straight through. */
 export class AgentTrader {
@@ -80,7 +82,7 @@ export class AgentTrader {
       if (verdict.backtestSkip) await this.record(userId, o, meta, checked, verdict.backtestSkip);
       throw new ValidationError(`Auto-trade BLOCK: ${verdict.blocks.join('; ')}`);
     }
-    const placed = await this.desk.place(userId, request(o, meta.clientOrderId));
+    const placed = await this.desk.place(userId, request({ ...o, ...(meta.rationale ? { note: meta.rationale } : {}) }, meta.clientOrderId));
     await this.record(userId, o, meta, checked, null);
     return placed;
   }

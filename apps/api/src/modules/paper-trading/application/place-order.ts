@@ -85,7 +85,7 @@ export class PlaceOrder {
       side: request.side, type: request.type, product: request.product, quantity: request.quantity,
       limitPrice: request.limitPrice ?? null, triggerPrice: request.triggerPrice ?? null, stopLoss: request.stopLoss ?? null, target: request.target ?? null,
       status: risk.ok ? 'open' : 'rejected', triggered: false, rejectReason: risk.ok ? null : risk.reason, closeReason: null, parentOrderId: null,
-      referencePrice: input.quote?.price ?? null, fillPrice: null, placedAt: now,
+      referencePrice: input.quote?.price ?? null, fillPrice: null, note: request.note ?? null, placedAt: now,
       expiresAt: session ? orderExpiresAt(request.product, exchange, session) : now, filledAt: null, updatedAt: now,
     };
   }

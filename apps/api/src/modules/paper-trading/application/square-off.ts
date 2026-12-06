@@ -51,7 +51,7 @@ export class SquareOff {
         id: this.deps.ids(), accountId: position.accountId, clientOrderId, instrumentId: position.instrumentId, segment: position.segment, tick: position.tick,
         side: current.quantity > 0 ? 'sell' : 'buy', type: 'market', product: 'MIS', quantity: Math.abs(current.quantity),
         limitPrice: null, triggerPrice: null, stopLoss: null, target: null, status: 'open', triggered: false, rejectReason: null, closeReason: null,
-        parentOrderId: null, referencePrice: price, fillPrice: null, placedAt: now, expiresAt: now, filledAt: null, updatedAt: now,
+        parentOrderId: null, referencePrice: price, fillPrice: null, note: null, placedAt: now, expiresAt: now, filledAt: null, updatedAt: now,
       };
       await tx.insertOrder(order);
       const match = matchAtPrice(workingOrder(order, slippageAt), price, now);

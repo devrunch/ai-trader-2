@@ -30,6 +30,8 @@ export const PaperPlaceOrderRequestSchema = z.strictObject({
   side: z.enum(PAPER_SIDES), type: z.enum(PAPER_ORDER_TYPES), product: z.enum(PAPER_PRODUCTS),
   quantity: z.number().int().positive().max(10_000_000),
   limitPrice: price.optional(), triggerPrice: price.optional(), stopLoss: price.optional(), target: price.optional(),
+  /** Why: shown with the trade in History. */
+  note: z.string().trim().max(300).optional(),
 });
 export type PaperPlaceOrderRequest = z.infer<typeof PaperPlaceOrderRequestSchema>;
 /** Sets or moves the stop-loss and target of an open position: a level left out stays, null removes it. */
@@ -44,7 +46,7 @@ export const PaperOrderSchema = z.strictObject({
   limitPrice: z.number().nullable(), triggerPrice: z.number().nullable(), stopLoss: z.number().nullable(), target: z.number().nullable(),
   status: z.enum(PAPER_ORDER_STATUSES), triggered: z.boolean(),
   rejectReason: z.enum(PAPER_REJECT_REASONS).nullable(), closeReason: z.enum(PAPER_CLOSE_REASONS).nullable(),
-  parentOrderId: z.string().nullable(), fillPrice: z.number().nullable(),
+  parentOrderId: z.string().nullable(), fillPrice: z.number().nullable(), note: z.string().nullable(),
   placedAt: z.number().int(), expiresAt: z.number().int(), filledAt: z.number().int().nullable(), updatedAt: z.number().int(),
 });
 export type PaperOrder = z.infer<typeof PaperOrderSchema>;
@@ -58,6 +60,8 @@ export const PaperFillSchema = z.strictObject({
   id: z.string(), orderId: z.string(), instrumentId: z.string(), currency: z.string(), side: z.enum(PAPER_SIDES), product: z.enum(PAPER_PRODUCTS),
   quantity: z.number().int(), price: z.number(), slippage: z.number(), charges: PaperChargesSchema, realisedPnl: z.number(),
   filledAt: z.number().int(),
+  /** Why it traded: its stop-loss or target, the intraday square-off, the assistant (with its reason) or the user. */
+  reason: z.strictObject({ kind: z.enum(['stop', 'target', 'square-off', 'assistant', 'you']), note: z.string().nullable() }),
 });
 export type PaperFill = z.infer<typeof PaperFillSchema>;
 

@@ -9,7 +9,7 @@ const account = { id: 'a', currency: 'INR', initialCash: 1e6, cash: 999_970, use
 const order = (patch: Record<string, unknown> = {}) => ({
   id: '00000000-0000-4000-8000-0000000000aa', clientOrderId: 'web-1', instrumentId: 'NSE:INFY', currency: 'INR', side: 'buy', type: 'limit', product: 'MIS', quantity: 10,
   limitPrice: 1490, triggerPrice: null, stopLoss: null, target: null, status: 'open', triggered: false, rejectReason: null, closeReason: null,
-  parentOrderId: null, fillPrice: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1, ...patch,
+  parentOrderId: null, fillPrice: null, note: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1, ...patch,
 });
 const position = { instrumentId: 'NSE:INFY', currency: 'INR', product: 'MIS', quantity: 10, averagePrice: 1490, realisedPnl: 0, lastPrice: 1500, unrealisedPnl: 100, squareOffAt: 2 };
 const placed: Array<Record<string, unknown>> = [];
@@ -191,4 +191,16 @@ it('draws the position, its stop and target and working orders on the chart, wit
   expect(screen.getByRole('button', { name: 'Close' })).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel Buy 10 limit @ ₹1,480.00' }));
   await waitFor(() => { expect(cancelled).toBe(1); });
+});
+
+it('says why each trade happened in History: a stop, the square-off, or the assistant with its reason', async () => {
+  const fill = (id: string, reason: { kind: string; note: string | null }) => ({ id, orderId: id, instrumentId: 'NSE:INFY', currency: 'INR', side: 'sell', product: 'MIS', quantity: 10,
+    price: 1480, slippage: 0, charges: { brokerage: 0, stt: 0, exchange: 0, sebi: 0, stamp: 0, gst: 0, total: 0 }, realisedPnl: -100, filledAt: 2, reason });
+  server.use(http.get('/api/v1/paper/fills', () => HttpResponse.json({ fills: [fill('f1', { kind: 'stop', note: null }), fill('f2', { kind: 'square-off', note: null }),
+    fill('f3', { kind: 'assistant', note: 'Broke back below VWAP' })] })));
+  render(<Providers><TradingPanel symbol="NSE:INFY" onTrade={vi.fn()} /></Providers>);
+  fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+  expect(await screen.findByText('Stop loss hit')).toBeDefined();
+  expect(screen.getByText('Intraday square-off (MIS closes at 15:20 IST)')).toBeDefined();
+  expect(screen.getByText('Assistant: Broke back below VWAP')).toBeDefined();
 });

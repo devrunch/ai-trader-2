@@ -55,9 +55,10 @@ describe('assistant power tools', () => {
   it('closing a position sells a long and buys back a short, at market', async () => {
     const d = desk({ positions: vi.fn().mockResolvedValue([{ instrumentId: 'NSE:INFY', product: 'MIS', quantity: -5 }]) });
     const close = byName(buildPaperTools(trader(d), deps), 'closePaperPosition');
-    await close?.call(ctx, { symbol: 'NSE:INFY' });
-    expect(d.place).toHaveBeenCalledWith('u1', expect.objectContaining({ side: 'buy', type: 'market', quantity: 5 }));
-    expect(await close?.call(ctx, { symbol: 'NSE:TCS' })).toMatchObject({ ok: false, reason: 'VALIDATION_FAILED' });
+    expect(await close?.call(ctx, { symbol: 'NSE:INFY' })).toMatchObject({ ok: false, reason: 'INVALID_INPUT' });
+    await close?.call(ctx, { symbol: 'NSE:INFY', reason: 'Broke back below VWAP; the long thesis is gone' });
+    expect(d.place).toHaveBeenCalledWith('u1', expect.objectContaining({ side: 'buy', type: 'market', quantity: 5, note: 'Broke back below VWAP; the long thesis is gone' }));
+    expect(await close?.call(ctx, { symbol: 'NSE:TCS', reason: 'Target reached early in the day' })).toMatchObject({ ok: false, reason: 'VALIDATION_FAILED' });
   });
 
   it('no tool name suggests a real broker', () => {

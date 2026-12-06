@@ -6,7 +6,7 @@ import { Dialog } from '../../shared/ui/dialog';
 import { Skeleton } from '../../shared/ui/skeleton';
 import { OrderTicket } from './order-ticket';
 import { TradeJournal, useAgentTrades } from './trade-journal';
-import { formatMoney, formatPnl } from './paper-format';
+import { fillWhy, formatMoney, formatPnl } from './paper-format';
 import { CloseButton, ProtectDialog } from './position-actions';
 import { exitsOf } from './use-position-actions';
 import { useCancelPaperOrder, useOpenPaperOrders, usePaperAccounts, usePaperFills, usePaperPositions } from './use-paper';
@@ -135,13 +135,14 @@ function OrdersTable({ rows }: { rows: PaperOrder[] }) {
 }
 
 function FillsTable({ rows }: { rows: PaperFill[] }) {
-  return <Table head={['Time', 'Symbol', 'Side', 'Qty', 'Price', 'Charges', 'Realised P&L']}>
+  return <Table head={['Time', 'Symbol', 'Side', 'Qty', 'Price', 'Charges', 'Realised P&L', 'Why']}>
     {rows.map(f => <tr key={f.id}>
       <td className="num text-muted-foreground">{time.format(f.filledAt)}</td><td className="font-semibold">{f.instrumentId}</td>
       <td className={f.side === 'buy' ? 'text-up' : 'text-down'}>{f.side === 'buy' ? 'Buy' : 'Sell'}</td>
       <td className="num">{f.quantity}</td><td className="num">{formatMoney(f.price, f.currency)}</td>
       <td className="num">{formatMoney(f.charges.total, f.currency)}</td>
       <td className={`num ${tone(f.realisedPnl)}`}>{formatPnl(f.realisedPnl, f.currency)}</td>
+      <td className="max-w-80 truncate text-muted-foreground" title={f.reason.note ?? undefined}>{fillWhy(f.reason)}</td>
     </tr>)}
   </Table>;
 }
