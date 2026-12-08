@@ -9,6 +9,7 @@ import { AiButton } from '../../shared/ui/ai-button';
 import { Wordmark } from '../../shared/ui/brand-mark';
 import { useSession } from '../../features/auth';
 import { DeskRunningPill } from '../../features/desk';
+import { NewVersionBar } from './new-version-bar';
 
 function MainNav() {
   const link = 'relative inline-flex min-h-10 shrink-0 items-center whitespace-nowrap px-3 text-muted-foreground transition-colors md:min-h-12 md:px-2.5 hover:text-foreground';
@@ -62,6 +63,7 @@ export function AppShell() {
     return () => { window.removeEventListener(SESSION_EXPIRED, expired); };
   }, [client, navigate, path]);
   return <div className="flex h-dvh flex-col">
+    <NewVersionBar />
     {!ownChrome && <header className="flex shrink-0 flex-wrap items-center gap-x-2 border-b bg-panel px-3 md:h-12 md:flex-nowrap md:gap-x-4">
       <Link to="/" aria-label="AI Trader home" className="shrink-0"><Brand /></Link>
       <MainNav />
