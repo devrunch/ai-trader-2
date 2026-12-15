@@ -5,7 +5,7 @@ import { liveClient } from '../../shared/live/live-connection';
 import { statusText } from '../../shared/live/status-text';
 import { useThemeStore } from '../../shared/state';
 import { Skeleton } from '../../shared/ui/skeleton';
-import { ChartAdapter } from './chart-adapter';
+import { ChartAdapter, type ChartScale } from './chart-adapter';
 import { exchangeTimeZone, readChartColors, readIndicatorColor } from './chart-theme';
 import { DrawingLayer } from './drawing-layer';
 import { useDrawingStore } from './drawing-store';
@@ -21,11 +21,11 @@ const PAGE = 500;
 /** A live candlestick chart: snapshot plus sequenced updates from LiveClient, older pages on scroll (FR-CH-1, FR-CH-5). */
 const INTERVAL_LABEL: Record<string, string> = { '1': '1m', '3': '3m', '5': '5m', '15': '15m', '30': '30m', '60': '1h', '240': '4h', '1D': '1D', '1W': '1W', '1M': '1M', '1S': '1s', '5S': '5s', '15S': '15s', '30S': '30s' };
 
-/** `overlay` draws over the price pane (paper positions and orders); it places itself with `priceToY`, read every frame. */
-export function LiveChart({ symbol, interval, overlay }: { symbol: string; interval: Interval; overlay?: (priceToY: (price: number) => number | null) => ReactNode }) {
+/** `overlay` draws over the price pane (paper positions and orders); it places itself with the chart's scale, read every frame. */
+export function LiveChart({ symbol, interval, overlay }: { symbol: string; interval: Interval; overlay?: (scale: ChartScale) => ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   // Set once per chart, so the overlay never reads a ref while rendering.
-  const [priceToY, setPriceToY] = useState<((price: number) => number | null) | null>(null);
+  const [scale, setScale] = useState<ChartScale | null>(null);
   const adapterRef = useRef<ChartAdapter | null>(null);
   const layerRef = useRef<IndicatorLayer | null>(null);
   const drawingRef = useRef<DrawingLayer | null>(null);
@@ -62,7 +62,7 @@ export function LiveChart({ symbol, interval, overlay }: { symbol: string; inter
     const el = container.current;
     if (!el) return;
     const chart = createLwcChart(el, exchangeTimeZone(symbol), isSecondInterval(interval));
-    setPriceToY(() => (price: number) => chart.priceToY(price));
+    setScale({ priceToY: price => chart.priceToY(price), yToPrice: y => chart.yToPrice(y) });
     const adapter = new ChartAdapter(chart, readChartColors());
     adapterRef.current = adapter;
     layerRef.current = new IndicatorLayer(chart, token => readIndicatorColor(token));
@@ -104,7 +104,7 @@ export function LiveChart({ symbol, interval, overlay }: { symbol: string; inter
         .catch(() => undefined); // scrolling left again retries; a failed page never blanks the chart
     });
     setReplay(null);
-    return () => { cancelAnimationFrame(frame); offLegend(); controller.abort(); off(); layerRef.current?.destroy(); layerRef.current = null; drawingRef.current?.destroy(); drawingRef.current = null; adapter.destroy(); adapterRef.current = null; setPriceToY(null); };
+    return () => { cancelAnimationFrame(frame); offLegend(); controller.abort(); off(); layerRef.current?.destroy(); layerRef.current = null; drawingRef.current?.destroy(); drawingRef.current = null; adapter.destroy(); adapterRef.current = null; setScale(null); };
   }, [symbol, interval]);
 
   useEffect(() => { adapterRef.current?.applyColors(readChartColors()); layerRef.current?.recolor(); }, [mode]);
@@ -137,7 +137,7 @@ export function LiveChart({ symbol, interval, overlay }: { symbol: string; inter
   return <div className="relative h-full min-h-80 w-full">
     <div ref={container} className={`absolute inset-0 ${replay?.phase === 'pick' ? 'cursor-crosshair' : ''}`} data-testid="chart-canvas"
       onClick={() => { if (replay?.phase === 'pick' && hovered) startReplay(hovered.bar.time); }} />
-    {loaded && !empty && priceToY && overlay?.(priceToY)}
+    {loaded && !empty && scale && overlay?.(scale)}
     {loaded && <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col items-start gap-1.5">
       <OhlcLegend symbol={symbol} interval={INTERVAL_LABEL[interval] ?? interval} bar={hovered?.bar ?? newest.bar}
         previousClose={hovered ? hovered.prevClose : newest.prevClose} />

@@ -4,6 +4,7 @@ import { ApiError } from '../../shared/api/api-error';
 import { Button } from '../../shared/ui/button';
 import { Dialog } from '../../shared/ui/dialog';
 import { Skeleton } from '../../shared/ui/skeleton';
+import { IntradaySwitch } from './intraday-switch';
 import { OrderTicket } from './order-ticket';
 import { TradeJournal, useAgentTrades } from './trade-journal';
 import { fillWhy, formatMoney, formatPnl } from './paper-format';
@@ -50,7 +51,8 @@ export function TradingPanel({ symbol, onTrade }: { symbol: string; onTrade: (si
         <Stat label="Realised P&L" value={formatPnl(a.realisedPnl, a.currency)} className={tone(a.realisedPnl)} />
         <Stat label="Charges" value={formatMoney(a.charges, a.currency)} />
       </> : accounts.isError ? <Problem query={accounts} /> : <Skeleton className="h-8 w-96" />}
-      <div className="ml-auto flex gap-1">
+      <div className="ml-auto flex items-center gap-2">
+        <IntradaySwitch />
         <Button size="sm" className="bg-down text-white hover:bg-down/90" onClick={() => { onTrade('sell'); }}>Sell {short(symbol)}</Button>
         <Button size="sm" className="bg-up text-white hover:bg-up/90" onClick={() => { onTrade('buy'); }}>Buy {short(symbol)}</Button>
       </div>

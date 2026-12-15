@@ -28,8 +28,12 @@ export interface ChartLike {
   addIndicatorSeries(options: IndicatorSeriesOptions): IndicatorSeriesLike;
   /** The vertical pixel of a price on the price pane, or null when it is off the scale. */
   priceToY(price: number): number | null;
+  /** The price at a vertical pixel of the price pane, or null outside it. */
+  yToPrice(y: number): number | null;
   remove(): void;
 }
+/** What an overlay needs to place itself on the price pane and to turn a drag back into a price. */
+export type ChartScale = Pick<ChartLike, 'priceToY' | 'yToPrice'>;
 
 const NEAR_LEFT_EDGE = 10;
 

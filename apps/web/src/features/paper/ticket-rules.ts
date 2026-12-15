@@ -13,6 +13,12 @@ export function productsFor(type: InstrumentType | undefined): Array<{ value: Pa
   return type === 'stock' || type === 'etf' || type === undefined ? [intraday, { value: 'CNC', label: 'Delivery (CNC)' }] : [intraday, { value: 'NRML', label: 'Overnight (NRML)' }];
 }
 
+/** The product a new order starts with: MIS when trading intraday, else delivery for shares and positional for everything else. */
+export function defaultProduct(intraday: boolean, type: InstrumentType | undefined): PaperProduct {
+  if (intraday) return 'MIS';
+  return type === 'stock' || type === 'etf' ? 'CNC' : type === undefined ? 'MIS' : 'NRML';
+}
+
 const num = (value: string): number | null => (value.trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value));
 
 /** Risk per unit and reward:risk once the entry, stop-loss and target are all known; a market order has no entry price yet. */

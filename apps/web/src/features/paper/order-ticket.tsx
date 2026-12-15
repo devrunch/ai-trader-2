@@ -1,7 +1,8 @@
 import { ApiError } from '../../shared/api/api-error';
 import { Button } from '../../shared/ui/button';
 import { describeOrder } from './paper-format';
-import { ORDER_TYPES, productsFor, ticketRisk } from './ticket-rules';
+import { useTradingMode } from './state/trading-mode';
+import { defaultProduct, ORDER_TYPES, productsFor, ticketRisk } from './ticket-rules';
 import { useOrderTicket, type TicketValues } from './use-paper';
 import { useInstrumentInfo } from './use-position-actions';
 
@@ -12,7 +13,8 @@ export function OrderTicket({ symbol, initialSide = 'buy' }: { symbol: string; i
   const info = useInstrumentInfo(symbol);
   const instrument = info.data?.instrument;
   const lotSize = instrument && instrument.lotSize > 1 ? instrument.lotSize : 1;
-  const { values, update, submit, place } = useOrderTicket(symbol, initialSide, lotSize);
+  const intraday = useTradingMode(s => s.intraday);
+  const { values, update, submit, place } = useOrderTicket(symbol, initialSide, lotSize, defaultProduct(intraday, instrument?.type));
   const result = place.data?.order;
   const products = productsFor(instrument?.type);
   const risk = ticketRisk(values);

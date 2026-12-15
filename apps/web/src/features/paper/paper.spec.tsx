@@ -4,6 +4,7 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { Providers } from '../../app/providers';
 import { ChartPositions, OrderDialog, TradingPanel } from './index';
+import { useTradingMode } from './state/trading-mode';
 
 const account = { id: 'a', currency: 'INR', initialCash: 1e6, cash: 999_970, usedMargin: 3000, available: 996_970, realisedPnl: 0, charges: 30 };
 const order = (patch: Record<string, unknown> = {}) => ({
@@ -184,7 +185,7 @@ it('places an SL-M order in lots with a stop loss and target, offering NRML for 
 
 it('draws the position, its stop and target and working orders on the chart, with close and cancel on the lines', async () => {
   server.use(http.get('/api/v1/paper/orders', () => HttpResponse.json({ orders: [exit('stop', 1470), order({ id: '00000000-0000-4000-8000-0000000000c1', limitPrice: 1480 })] })));
-  render(<Providers><div style={{ position: 'relative' }}><ChartPositions symbol="NSE:INFY" priceToY={() => 120} /></div></Providers>);
+  render(<Providers><div style={{ position: 'relative' }}><ChartPositions symbol="NSE:INFY" scale={{ priceToY: () => 120, yToPrice: () => null }} /></div></Providers>);
   expect(await screen.findByText('Long 10 MIS · +100.00')).toBeDefined();
   expect(await screen.findByText('Stop ₹1,470.00')).toBeDefined();
   expect(screen.getByText('Buy 10 limit @ ₹1,480.00')).toBeDefined();
@@ -203,4 +204,44 @@ it('says why each trade happened in History: a stop, the square-off, or the assi
   expect(await screen.findByText('Stop loss hit')).toBeDefined();
   expect(screen.getByText('Intraday square-off (MIS closes at 15:20 IST)')).toBeDefined();
   expect(screen.getByText('Assistant: Broke back below VWAP')).toBeDefined();
+});
+
+const linear = { priceToY: (price: number) => 2000 - price, yToPrice: (y: number) => 2000 - y };
+
+it('moves a stop loss by dragging its line on the chart, saving the new level on release', async () => {
+  server.use(http.get('/api/v1/paper/orders', () => HttpResponse.json({ orders: [exit('stop', 1470)] })));
+  render(<Providers><ChartPositions symbol="NSE:INFY" scale={linear} /></Providers>);
+  const stop = await screen.findByRole('slider', { name: 'Drag to move the stop loss' });
+  fireEvent.pointerDown(stop, { clientY: 530 });
+  window.dispatchEvent(new MouseEvent('pointermove', { clientY: 519.97 }));
+  expect(await screen.findByText('Stop ₹1,480.05')).toBeDefined();
+  window.dispatchEvent(new MouseEvent('pointerup'));
+  await waitFor(() => { expect(protects).toEqual([{ instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1480.05 }]); });
+});
+
+it('opens stop loss and target for the position from its line on the chart', async () => {
+  render(<Providers><ChartPositions symbol="NSE:INFY" scale={linear} /></Providers>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop / target' }));
+  expect(screen.getByLabelText('Stop loss')).toBeDefined();
+  expect(screen.getByLabelText('Target')).toBeDefined();
+});
+
+
+it('an Intraday switch sets the product for new orders: MIS when on, overnight (NRML, or CNC for shares) when off, and is remembered', async () => {
+  server.use(http.get('/api/v1/instruments/:id', () => HttpResponse.json(instrument({ id: 'NSE:NIFTYZ2026', type: 'futures', lotSize: 65 }))));
+  const { unmount } = render(<Providers><OrderDialog symbol="NSE:NIFTY1!" side="buy" onClose={vi.fn()} /></Providers>);
+  await screen.findByLabelText('Lots');
+  expect(screen.getByLabelText<HTMLSelectElement>('Product').value).toBe('MIS');
+  unmount();
+  render(<Providers><TradingPanel symbol="NSE:NIFTY1!" onTrade={vi.fn()} /></Providers>);
+  const intraday = screen.getByRole('switch', { name: 'Intraday' });
+  expect(intraday.getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(intraday);
+  expect(intraday.getAttribute('aria-checked')).toBe('false');
+  expect(window.localStorage.getItem('aitrader.paper.intraday')).toBe('false');
+  cleanup();
+  render(<Providers><OrderDialog symbol="NSE:NIFTY1!" side="buy" onClose={vi.fn()} /></Providers>);
+  await screen.findByLabelText('Lots');
+  expect(screen.getByLabelText<HTMLSelectElement>('Product').value).toBe('NRML');
+  useTradingMode.getState().setIntraday(true);
 });

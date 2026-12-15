@@ -47,6 +47,7 @@ export function createLwcChart(container: HTMLElement, timeZone: string, showSec
     },
     addIndicatorSeries: options => addIndicatorSeries(chart, options),
     priceToY: price => candles.priceToCoordinate(price),
+    yToPrice: y => candles.coordinateToPrice(y),
     remove: () => { chart.remove(); },
   };
 }

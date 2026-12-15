@@ -55,9 +55,12 @@ const newClientId = (): string => `web-${crypto.randomUUID()}`;
  * Order ticket state. One clientOrderId per order: a double submit or a retry of the same order reuses it (FR-PT-3), and it
  * changes only after the server answered. Orders are never queued offline (E9): no automatic retry.
  */
-export function useOrderTicket(symbol: string, initialSide: PaperSide = 'buy', lotSize = 1) {
+export function useOrderTicket(symbol: string, initialSide: PaperSide = 'buy', lotSize = 1, productDefault: PaperProduct = 'MIS') {
   const client = useQueryClient();
-  const [values, setValues] = useState<TicketValues>({ side: initialSide, type: 'market', product: 'MIS', quantity: '1', limitPrice: '', triggerPrice: '', stopLoss: '', target: '' });
+  const [entered, setValues] = useState<Omit<TicketValues, 'product'> & { product: PaperProduct | null }>({ side: initialSide, type: 'market', product: null, quantity: '1',
+    limitPrice: '', triggerPrice: '', stopLoss: '', target: '' });
+  // The product follows the Intraday switch until the user picks one in the ticket.
+  const values: TicketValues = { ...entered, product: entered.product ?? productDefault };
   const [clientOrderId, setClientOrderId] = useState(newClientId);
   const place = useMutation({ retry: 0,
     mutationFn: (request: PaperPlaceOrderRequest) => apiFetch('v1/paper/orders', { method: 'POST', body: request, schema: PaperOrderResponseSchema }),
