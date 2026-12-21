@@ -4,7 +4,7 @@ import { matchOrder, slipped, type PriceBar, type WorkingOrder } from './matchin
 const T = 1_800_000_000_000;
 const bar = (minute: number, open: number, high: number, low: number, close: number): PriceBar => ({ time: T + minute * 60_000, open, high, low, close });
 const order = (patch: Partial<WorkingOrder>): WorkingOrder => ({
-  side: 'buy', type: 'limit', limitPrice: null, triggerPrice: null, triggered: false, placedAt: T + 30_000, tick: 0.05, slippageAt: () => 0, ...patch,
+  side: 'buy', type: 'limit', limitPrice: null, triggerPrice: null, triggered: false, trailBy: null, trailedThrough: null, placedAt: T + 30_000, tick: 0.05, slippageAt: () => 0, ...patch,
 });
 
 describe('order matching FR-PT-2', () => {
@@ -62,4 +62,26 @@ describe('order matching FR-PT-2', () => {
     expect(slipped('sell', 100.04, 0.0003, 0.05)).toBe(100);
     expect(slipped('buy', 100, 0, 0.05)).toBe(100);
   });
+
+  it('moves a trailing stop with the price, never back, and fills it at the trailed level', () => {
+    const trailing = order({ side: 'sell', type: 'stop', triggerPrice: 95, trailBy: 5 });
+    expect(matchOrder(trailing, [bar(1, 100, 104, 99, 103), bar(2, 103, 108, 102, 107), bar(3, 107, 107, 104, 105)]))
+      .toEqual({ kind: 'none', triggered: false, triggerPrice: 103, trailedThrough: T + 180_000 });
+    expect(matchOrder(trailing, [bar(1, 100, 104, 99, 103), bar(2, 103, 108, 102, 107), bar(3, 106, 106, 101, 102)]))
+      .toEqual({ kind: 'fill', price: 103, slippage: 0, at: T + 180_000 });
+    expect(matchOrder(order({ side: 'buy', type: 'stop', triggerPrice: 110, trailBy: 4 }), [bar(1, 100, 101, 97, 98)]))
+      .toEqual({ kind: 'none', triggered: false, triggerPrice: 101, trailedThrough: T + 60_000 });
+  });
+
+  it('checks the stop before trailing it within a bar, so one bar never both moves and hits it', () => {
+    expect(matchOrder(order({ side: 'sell', type: 'stop', triggerPrice: 95, trailBy: 5 }), [bar(1, 100, 120, 96, 110)]))
+      .toEqual({ kind: 'none', triggered: false, triggerPrice: 115, trailedThrough: T + 60_000 });
+  });
+
+  it('does not test a moved trailing stop against bars it has already trailed through', () => {
+    const moved = order({ side: 'sell', type: 'stop', triggerPrice: 103, trailBy: 5, trailedThrough: T + 120_000 });
+    expect(matchOrder(moved, [bar(1, 100, 104, 99, 103), bar(2, 103, 108, 102, 107), bar(3, 107, 107, 104, 105)]))
+      .toEqual({ kind: 'none', triggered: false, triggerPrice: 103, trailedThrough: T + 180_000 });
+  });
 });
+

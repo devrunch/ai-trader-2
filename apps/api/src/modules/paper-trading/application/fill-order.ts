@@ -1,6 +1,6 @@
 import { chargesFor } from '../domain/cost-model';
 import type { WorkingOrder } from '../domain/matching';
-import { roundMoney } from '../domain/money';
+import { roundMoney, roundToTick } from '../domain/money';
 import { RELEASE_WINDOW, releaseSlippage } from '../domain/release-slippage';
 import { applyFill, FLAT } from '../domain/position';
 import type { Segment } from '../domain/segment';
@@ -13,7 +13,7 @@ export function exchangeOf(instrumentId: string): string { return instrumentId.s
 
 export function workingOrder(order: OrderRecord, slippageAt: (at: number) => number): WorkingOrder {
   return { side: order.side, type: order.type, limitPrice: order.limitPrice, triggerPrice: order.triggerPrice, triggered: order.triggered,
-    placedAt: order.placedAt, tick: order.tick, slippageAt };
+    trailBy: order.trailBy, trailedThrough: order.trailedThrough, placedAt: order.placedAt, tick: order.tick, slippageAt };
 }
 
 /** The slippage rate for fills of this instrument between two moments: the normal rate, wider around a high-impact release. A calendar outage keeps the normal rate. */
@@ -58,6 +58,11 @@ export async function fillOrder(tx: PaperUnitOfWork, order: OrderRecord, facts: 
   return true;
 }
 
+/** Where a trailing stop starts when no stop-loss was given: the trail distance from the price, on the losing side. */
+export function trailStart(long: boolean, price: number, trailBy: number, tick: number): number {
+  return roundToTick(long ? price - trailBy : price + trailBy, tick, long ? 'down' : 'up');
+}
+
 /** A position's open stop-loss and target: exits carry a parent order id. */
 export function exitsOf(open: readonly OrderRecord[], instrumentId: string, product: OrderRecord['product']): OrderRecord[] {
   return open.filter(o => o.parentOrderId !== null && o.instrumentId === instrumentId && o.product === product);
@@ -68,15 +73,15 @@ export function exitsOf(open: readonly OrderRecord[], instrumentId: string, prod
  * `parent` names the order they hang from; `clientPrefix` keeps their client ids unique.
  */
 export async function replaceExits(tx: PaperUnitOfWork, input: { position: PositionRecord; current: readonly OrderRecord[]; parent: OrderRecord; clientPrefix: string;
-  stopLoss: number | null; target: number | null; price: number | null; at: number }, deps: PaperDeps): Promise<void> {
+  stopLoss: number | null; target: number | null; trailBy: number | null; price: number | null; at: number }, deps: PaperDeps): Promise<void> {
   for (const exit of input.current) await tx.closeOrder(exit.id, { status: 'cancelled', closeReason: 'OCO' }, input.at);
   if (input.position.quantity === 0) return;
   const side = input.position.quantity > 0 ? 'sell' : 'buy';
   const base = { ...input.parent, side, quantity: Math.abs(input.position.quantity), stopLoss: null, target: null, triggered: false, parentOrderId: input.parent.id,
-    referencePrice: input.price, fillPrice: null, note: null, filledAt: null, placedAt: input.at, updatedAt: input.at,
+    referencePrice: input.price, fillPrice: null, note: null, trailBy: null, trailedThrough: null, filledAt: null, placedAt: input.at, updatedAt: input.at,
     status: 'open', rejectReason: null, closeReason: null } as const;
   if (input.stopLoss !== null) {
-    await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${input.clientPrefix}#sl`, type: 'stop', limitPrice: null, triggerPrice: input.stopLoss });
+    await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${input.clientPrefix}#sl`, type: 'stop', limitPrice: null, triggerPrice: input.stopLoss, trailBy: input.trailBy });
   }
   if (input.target !== null) {
     await tx.insertOrder({ ...base, id: deps.ids(), clientOrderId: `${input.clientPrefix}#tp`, type: 'limit', limitPrice: input.target, triggerPrice: null });
@@ -95,8 +100,10 @@ async function settleExits(tx: PaperUnitOfWork, order: OrderRecord, position: Po
   }
   const closing = position.quantity > 0 ? 'sell' : 'buy';
   const kept = (type: OrderRecord['type']) => current.find(e => e.type === type && e.side === closing);
-  const stopLoss = order.stopLoss ?? kept('stop')?.triggerPrice ?? null;
+  const trailBy = order.trailBy ?? kept('stop')?.trailBy ?? null;
+  const stopLoss = order.stopLoss ?? kept('stop')?.triggerPrice ?? (trailBy === null ? null : trailStart(position.quantity > 0, facts.price, trailBy, order.tick));
   const target = order.target ?? kept('limit')?.limitPrice ?? null;
   if (current.length === 0 && stopLoss === null && target === null) return;
-  await replaceExits(tx, { position, current, parent: order, clientPrefix: order.clientOrderId, stopLoss, target, price: facts.price, at: facts.at }, deps);
+  await replaceExits(tx, { position, current, parent: order, clientPrefix: order.clientOrderId, stopLoss, target, trailBy: stopLoss === null ? null : trailBy,
+    price: facts.price, at: facts.at }, deps);
 }

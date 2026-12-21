@@ -44,6 +44,10 @@ export interface OrderRecord {
   fillPrice: number | null;
   /** Why the order was placed, as its author gave it. */
   note: string | null;
+  /** A trailing stop's distance; null for a fixed stop. */
+  trailBy: number | null;
+  /** Start of the last bar a trailing stop was moved through. */
+  trailedThrough: number | null;
   placedAt: number;
   expiresAt: number;
   filledAt: number | null;
@@ -97,6 +101,8 @@ export interface PaperUnitOfWork {
   /** Moves an open order to a final state; false when it was no longer open (the idempotency guard). */
   closeOrder(id: string, close: OrderClose, at: number): Promise<boolean>;
   markTriggered(id: string, at: number): Promise<void>;
+  /** Moves an open trailing stop and records the last bar it has been moved through. */
+  moveTrigger(id: string, triggerPrice: number, trailedThrough: number, at: number): Promise<void>;
   insertFill(fill: FillRecord): Promise<void>;
   /** Upsert by (account, instrument, product). */
   savePosition(position: PositionRecord): Promise<void>;

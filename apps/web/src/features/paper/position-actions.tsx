@@ -27,7 +27,7 @@ export function ProtectDialog({ position, orders, onClose }: { position: PaperPo
   const { stop, target } = exitsOf(orders, position);
   const protect = useProtectPosition();
   const close = useClosePosition();
-  const [values, setValues] = useState({ stopLoss: stop?.triggerPrice?.toString() ?? '', target: target?.limitPrice?.toString() ?? '', part: '' });
+  const [values, setValues] = useState({ stopLoss: stop?.triggerPrice?.toString() ?? '', target: target?.limitPrice?.toString() ?? '', trailBy: stop?.trailBy?.toString() ?? '', part: '' });
   const level = (value: string): number | null => (value.trim() === '' ? null : Number(value));
   const long = position.quantity > 0;
   const input = (key: keyof typeof values, label: string, hint: string) => <label className="grid gap-1 text-xs">{label}
@@ -36,13 +36,15 @@ export function ProtectDialog({ position, orders, onClose }: { position: PaperPo
   return <Dialog title={`${long ? 'Long' : 'Short'} ${String(Math.abs(position.quantity))} ${position.instrumentId}`} description="Stop loss, target and partial close" onClose={onClose}>
     <form aria-label="Stop loss and target" className="space-y-2" onSubmit={event => {
       event.preventDefault();
-      protect.mutate({ instrumentId: position.instrumentId, product: position.product, stopLoss: level(values.stopLoss), target: level(values.target) }, { onSuccess: onClose });
+      protect.mutate({ instrumentId: position.instrumentId, product: position.product, stopLoss: level(values.stopLoss), target: level(values.target),
+        trailBy: level(values.trailBy) }, { onSuccess: onClose });
     }}>
       <div className="grid grid-cols-2 gap-2">
         {input('stopLoss', 'Stop loss', long ? 'below the price' : 'above the price')}
         {input('target', 'Target', long ? 'above the price' : 'below the price')}
+        {input('trailBy', 'Trailing stop', 'points, optional')}
       </div>
-      <p className="text-xs text-muted-foreground">Both cover the whole position; when one fills the other is cancelled. Leave a box empty to remove it.</p>
+      <p className="text-xs text-muted-foreground">Both cover the whole position; when one fills the other is cancelled. A trailing stop follows the best price by that many points and never moves back. Leave a box empty to remove it.</p>
       <Button type="submit" size="sm" disabled={protect.isPending}>{protect.isPending ? 'Saving…' : 'Save'}</Button>
       {protect.isError && <p role="alert" className="text-xs text-down">{message(protect.error)}</p>}
     </form>

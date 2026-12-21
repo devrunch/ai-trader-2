@@ -1,13 +1,13 @@
 import type { PaperProduct } from '@aitrader/contracts';
 import { NotFoundError, ValidationError } from '../../../shared/errors';
 import { accountTermsFor } from '../domain/currency';
-import { exitsOf, replaceExits } from './fill-order';
+import { exitsOf, replaceExits, trailStart } from './fill-order';
 import type { PaperDeps } from './paper-settings';
 import type { PaperMarket } from './ports/paper-market';
 import type { InCurrency, OrderRecord, PaperStore } from './ports/paper-store';
 
 /** A level left out keeps its current value; null removes it. */
-export interface ProtectRequest { instrumentId: string; product: PaperProduct; stopLoss?: number | null | undefined; target?: number | null | undefined }
+export interface ProtectRequest { instrumentId: string; product: PaperProduct; stopLoss?: number | null | undefined; target?: number | null | undefined; trailBy?: number | null | undefined }
 
 const RECENT_ORDERS = 500;
 
@@ -30,10 +30,15 @@ export class ProtectPosition {
       const current = exitsOf(await tx.openOrders(), instrument.id, request.product);
       const closing = position.quantity > 0 ? 'sell' : 'buy';
       const kept = (type: OrderRecord['type']) => current.find(e => e.type === type && e.side === closing);
-      const stopLoss = request.stopLoss === undefined ? kept('stop')?.triggerPrice ?? null : request.stopLoss;
+      const long = position.quantity > 0;
+      const price = quote?.price ?? position.averagePrice;
+      const trailBy = request.trailBy === undefined ? kept('stop')?.trailBy ?? null : request.trailBy;
+      const stopLoss = request.stopLoss === undefined ? kept('stop')?.triggerPrice ?? (trailBy === null ? null : trailStart(long, price, trailBy, position.tick)) : request.stopLoss
+        ?? (trailBy === null ? null : trailStart(long, price, trailBy, position.tick));
       const target = request.target === undefined ? kept('limit')?.limitPrice ?? null : request.target;
-      checkLevels(position.quantity > 0, quote?.price ?? position.averagePrice, stopLoss, target);
-      await replaceExits(tx, { position, current, parent, clientPrefix: `protect#${this.deps.ids()}`, stopLoss, target, price: quote?.price ?? null, at: now }, this.deps);
+      checkLevels(long, price, stopLoss, target);
+      await replaceExits(tx, { position, current, parent, clientPrefix: `protect#${this.deps.ids()}`, stopLoss, target, trailBy: stopLoss === null ? null : trailBy,
+        price: quote?.price ?? null, at: now }, this.deps);
       return exitsOf(await tx.openOrders(), instrument.id, request.product);
     });
     return exits.map(o => ({ ...o, currency: instrument.currency }));

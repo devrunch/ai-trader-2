@@ -316,6 +316,13 @@
       "when": 1794300047000,
       "tag": "0047_paper_order_note",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1794300048000,
+      "tag": "0048_paper_trailing_stop",
+      "breakpoints": true
     }
   ]
 }

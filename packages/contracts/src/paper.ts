@@ -32,11 +32,15 @@ export const PaperPlaceOrderRequestSchema = z.strictObject({
   limitPrice: price.optional(), triggerPrice: price.optional(), stopLoss: price.optional(), target: price.optional(),
   /** Why: shown with the trade in History. */
   note: z.string().trim().max(300).optional(),
+  /** Trail the stop-loss this far behind the best price once filled; with no stop-loss it starts this far from the fill. */
+  trailBy: price.optional(),
 });
 export type PaperPlaceOrderRequest = z.infer<typeof PaperPlaceOrderRequestSchema>;
 /** Sets or moves the stop-loss and target of an open position: a level left out stays, null removes it. */
 export const PaperProtectRequestSchema = z.strictObject({
   instrumentId: z.string().trim().min(3).max(80), product: z.enum(PAPER_PRODUCTS), stopLoss: price.nullable().optional(), target: price.nullable().optional(),
+  /** Make the stop trail the price by this distance; null stops trailing. */
+  trailBy: price.nullable().optional(),
 });
 export type PaperProtectRequest = z.infer<typeof PaperProtectRequestSchema>;
 
@@ -46,7 +50,7 @@ export const PaperOrderSchema = z.strictObject({
   limitPrice: z.number().nullable(), triggerPrice: z.number().nullable(), stopLoss: z.number().nullable(), target: z.number().nullable(),
   status: z.enum(PAPER_ORDER_STATUSES), triggered: z.boolean(),
   rejectReason: z.enum(PAPER_REJECT_REASONS).nullable(), closeReason: z.enum(PAPER_CLOSE_REASONS).nullable(),
-  parentOrderId: z.string().nullable(), fillPrice: z.number().nullable(), note: z.string().nullable(),
+  parentOrderId: z.string().nullable(), fillPrice: z.number().nullable(), note: z.string().nullable(), trailBy: z.number().nullable(),
   placedAt: z.number().int(), expiresAt: z.number().int(), filledAt: z.number().int().nullable(), updatedAt: z.number().int(),
 });
 export type PaperOrder = z.infer<typeof PaperOrderSchema>;

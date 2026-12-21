@@ -30,6 +30,8 @@ export const paperOrders = pgTable('paper_orders', {
   referencePrice: price('reference_price'), fillPrice: price('fill_price'),
   /** Why the order was placed, as its author gave it (the assistant must give one to close a position). */
   note: text('note'),
+  /** A trailing stop's distance, and the start of the last bar it was moved through. */
+  trailBy: price('trail_by'), trailedThrough: at('trailed_through'),
   placedAt: at('placed_at').notNull(), expiresAt: at('expires_at').notNull(), filledAt: at('filled_at'), updatedAt: at('updated_at').notNull(),
 }, t => [
   // FR-PT-3: the idempotency key.

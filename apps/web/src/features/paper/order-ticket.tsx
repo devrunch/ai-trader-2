@@ -1,28 +1,39 @@
+import { useState } from 'react';
 import { ApiError } from '../../shared/api/api-error';
 import { Button } from '../../shared/ui/button';
-import { describeOrder } from './paper-format';
+import { describeOrder, formatMoney } from './paper-format';
 import { useTradingMode } from './state/trading-mode';
-import { defaultProduct, ORDER_TYPES, productsFor, ticketRisk } from './ticket-rules';
+import { defaultProduct, ORDER_TYPES, productsFor } from './ticket-rules';
 import { useOrderTicket, type TicketValues } from './use-paper';
 import { useInstrumentInfo } from './use-position-actions';
+import { useTicketLevels } from './use-ticket-levels';
 
 const field = 'rounded-md border bg-background px-2 py-1 text-sm';
 
-/** The paper order ticket: market, limit, SL-M and SL orders, the product the instrument allows, lots for F&O, and an optional stop-loss and target. */
+/** The paper order ticket: market, limit, SL-M and SL orders, the product the instrument allows, lots for F&O, and an optional stop loss, target and trailing stop. */
 export function OrderTicket({ symbol, initialSide = 'buy' }: { symbol: string; initialSide?: TicketValues['side'] }) {
   const info = useInstrumentInfo(symbol);
   const instrument = info.data?.instrument;
   const lotSize = instrument && instrument.lotSize > 1 ? instrument.lotSize : 1;
-  const intraday = useTradingMode(s => s.intraday);
+  const { intraday, requireStop, setRequireStop } = useTradingMode();
   const { values, update, submit, place } = useOrderTicket(symbol, initialSide, lotSize, defaultProduct(intraday, instrument?.type));
+  const lots = Number(values.quantity);
+  const { levels, pending, risk } = useTicketLevels(symbol, values, instrument, lots * lotSize);
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const currency = instrument?.currency ?? 'INR';
   const result = place.data?.order;
   const products = productsFor(instrument?.type);
-  const risk = ticketRisk(values);
-  const lots = Number(values.quantity);
-  const input = (key: keyof TicketValues, label: string, hint?: string) => <label className="grid gap-1 text-xs">{label}
+  const input = (key: keyof TicketValues, label: string, hint?: string, price?: number | null) => <label className="grid gap-1 text-xs">{label}
     <input className={field} inputMode="decimal" placeholder={hint} value={values[key]} onChange={event => { update({ [key]: event.target.value }); }} />
+    {values.levelsIn === 'points' && price != null && <span className="text-muted-foreground">= {formatMoney(price, currency)}</span>}
   </label>;
-  return <form aria-label="Paper order" className="space-y-2" onSubmit={event => { event.preventDefault(); submit(); }}>
+  const onSubmit = () => {
+    const reason = pending ? 'Waiting for a price to work out the stop loss and target.'
+      : requireStop && levels.stopLoss === null && values.trailBy.trim() === '' ? 'Add a stop loss or a trailing stop first.' : null;
+    setBlocked(reason);
+    if (reason === null) submit(levels);
+  };
+  return <form aria-label="Paper order" className="space-y-2" onSubmit={event => { event.preventDefault(); onSubmit(); }}>
     <div className="flex gap-1">
       {(['buy', 'sell'] as const).map(side => <Button key={side} type="button" size="xs" variant={values.side === side ? 'default' : 'outline'}
         aria-pressed={values.side === side} onClick={() => { update({ side }); }}>{side === 'buy' ? 'Buy' : 'Sell'}</Button>)}
@@ -48,11 +59,21 @@ export function OrderTicket({ symbol, initialSide = 'buy' }: { symbol: string; i
       </div>
       {(values.type === 'stop' || values.type === 'stop_limit') && input('triggerPrice', 'Trigger price')}
       {(values.type === 'limit' || values.type === 'stop_limit') && input('limitPrice', 'Price')}
-      {input('stopLoss', 'Stop loss', 'optional')}
-      {input('target', 'Target', 'optional')}
+      <div role="group" aria-label="Stop and target in" className="col-span-2 flex items-center gap-1 text-xs text-muted-foreground">Stop and target in
+        {(['price', 'points'] as const).map(unit => <Button key={unit} type="button" size="xs" variant={values.levelsIn === unit ? 'default' : 'outline'}
+          aria-pressed={values.levelsIn === unit} onClick={() => { update({ levelsIn: unit }); }}>{unit === 'price' ? 'Price' : 'Points'}</Button>)}
+      </div>
+      {input('stopLoss', 'Stop loss', values.levelsIn === 'points' ? 'points, optional' : 'optional', levels.stopLoss)}
+      {input('target', 'Target', values.levelsIn === 'points' ? 'points, optional' : 'optional', levels.target)}
+      {input('trailBy', 'Trailing stop', 'points, optional')}
     </div>
-    {risk && <p className="text-xs text-muted-foreground">Risk {risk.risk.toFixed(2)} per unit{risk.rewardRisk === null ? '' : ` · reward:risk ${risk.rewardRisk.toFixed(2)}`}</p>}
+    {risk && <p className="text-xs text-muted-foreground">Risk {formatMoney(risk.risk, currency)}{risk.reward === null ? '' : ` · Reward ${formatMoney(risk.reward, currency)}`}
+      {risk.rewardRisk === null ? '' : ` · reward:risk ${risk.rewardRisk.toFixed(2)}`}</p>}
+    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <input type="checkbox" checked={requireStop} onChange={event => { setRequireStop(event.target.checked); }} />Always require a stop loss
+    </label>
     <Button type="submit" size="sm" className="w-full" disabled={place.isPending}>{place.isPending ? 'Placing…' : `Place paper ${values.side}`}</Button>
+    {blocked !== null && <p role="alert" className="text-xs text-down">{blocked}</p>}
     {place.isError && <p role="alert" className="text-xs text-down">{place.error instanceof ApiError ? place.error.message : 'Order not placed'}</p>}
     {result && <p role="status" className={`text-xs ${result.status === 'rejected' ? 'text-down' : 'text-muted-foreground'}`}>{describeOrder(result)}</p>}
   </form>;

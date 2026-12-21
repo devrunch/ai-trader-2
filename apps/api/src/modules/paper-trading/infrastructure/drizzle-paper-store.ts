@@ -130,6 +130,11 @@ class DrizzleUnitOfWork implements PaperUnitOfWork {
       .where(and(eq(paperOrders.id, id), eq(paperOrders.accountId, this.accountId), eq(paperOrders.status, 'open')));
   }
 
+  async moveTrigger(id: string, triggerPrice: number, trailedThrough: number, at: number): Promise<void> {
+    await this.tx.update(paperOrders).set({ triggerPrice, trailedThrough: new Date(trailedThrough), updatedAt: new Date(at) })
+      .where(and(eq(paperOrders.id, id), eq(paperOrders.accountId, this.accountId), eq(paperOrders.status, 'open')));
+  }
+
   async insertFill(fill: FillRecord): Promise<void> {
     const { charges } = fill;
     await this.tx.insert(paperFills).values({
@@ -166,11 +171,12 @@ function toAccount(row: AccountRow): AccountRecord {
 }
 
 function toOrder(row: OrderRow): OrderRecord {
-  return { ...row, placedAt: row.placedAt.getTime(), expiresAt: row.expiresAt.getTime(), filledAt: ms(row.filledAt), updatedAt: row.updatedAt.getTime() };
+  return { ...row, placedAt: row.placedAt.getTime(), expiresAt: row.expiresAt.getTime(), filledAt: ms(row.filledAt), updatedAt: row.updatedAt.getTime(), trailedThrough: ms(row.trailedThrough) };
 }
 
 function orderValues(order: OrderRecord): typeof paperOrders.$inferInsert {
-  return { ...order, placedAt: new Date(order.placedAt), expiresAt: new Date(order.expiresAt), filledAt: date(order.filledAt), updatedAt: new Date(order.updatedAt) };
+  return { ...order, placedAt: new Date(order.placedAt), expiresAt: new Date(order.expiresAt), filledAt: date(order.filledAt), updatedAt: new Date(order.updatedAt),
+    trailedThrough: date(order.trailedThrough) };
 }
 
 function toFill(row: FillRow): FillRecord {

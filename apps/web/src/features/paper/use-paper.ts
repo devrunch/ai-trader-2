@@ -46,8 +46,14 @@ export function useCancelPaperOrder() {
     onSettled: () => client.invalidateQueries({ queryKey: ['paper'] }) });
 }
 
-/** Prices are kept as typed; an empty stop-loss or target means none. `quantity` is in lots when the instrument trades in lots. */
-export interface TicketValues { side: PaperSide; type: PaperOrderType; product: PaperProduct; quantity: string; limitPrice: string; triggerPrice: string; stopLoss: string; target: string }
+/**
+ * Prices are kept as typed; an empty stop-loss, target or trailing stop means none. `quantity` is in lots when the instrument trades
+ * in lots; `levelsIn` says whether the stop loss and target are prices or points from the entry.
+ */
+export interface TicketValues {
+  side: PaperSide; type: PaperOrderType; product: PaperProduct; quantity: string; limitPrice: string; triggerPrice: string;
+  stopLoss: string; target: string; trailBy: string; levelsIn: 'price' | 'points';
+}
 
 const newClientId = (): string => `web-${crypto.randomUUID()}`;
 
@@ -58,7 +64,7 @@ const newClientId = (): string => `web-${crypto.randomUUID()}`;
 export function useOrderTicket(symbol: string, initialSide: PaperSide = 'buy', lotSize = 1, productDefault: PaperProduct = 'MIS') {
   const client = useQueryClient();
   const [entered, setValues] = useState<Omit<TicketValues, 'product'> & { product: PaperProduct | null }>({ side: initialSide, type: 'market', product: null, quantity: '1',
-    limitPrice: '', triggerPrice: '', stopLoss: '', target: '' });
+    limitPrice: '', triggerPrice: '', stopLoss: '', target: '', trailBy: '', levelsIn: 'price' });
   // The product follows the Intraday switch until the user picks one in the ticket.
   const values: TicketValues = { ...entered, product: entered.product ?? productDefault };
   const [clientOrderId, setClientOrderId] = useState(newClientId);
@@ -67,14 +73,14 @@ export function useOrderTicket(symbol: string, initialSide: PaperSide = 'buy', l
     onSuccess: () => { setClientOrderId(newClientId()); },
     onSettled: () => client.invalidateQueries({ queryKey: ['paper'] }) });
   const update = (patch: Partial<TicketValues>) => { setValues(current => ({ ...current, ...patch })); };
-  const submit = () => {
-    const priced = (value: string) => (value.trim() === '' ? undefined : Number(value));
-    const stopLoss = priced(values.stopLoss); const target = priced(values.target);
+  /** `levels` are the stop loss and target as prices, worked out from what was typed. */
+  const submit = ({ stopLoss, target }: { stopLoss: number | null; target: number | null }) => {
+    const trailBy = values.trailBy.trim() === '' ? null : Number(values.trailBy);
     const request: PaperPlaceOrderRequest = { clientOrderId, instrumentId: symbol, side: values.side, type: values.type, product: values.product,
       quantity: Math.round(Number(values.quantity) * lotSize),
       ...(values.type === 'limit' || values.type === 'stop_limit' ? { limitPrice: Number(values.limitPrice) } : {}),
       ...(values.type === 'stop' || values.type === 'stop_limit' ? { triggerPrice: Number(values.triggerPrice) } : {}),
-      ...(stopLoss === undefined ? {} : { stopLoss }), ...(target === undefined ? {} : { target }) };
+      ...(stopLoss === null ? {} : { stopLoss }), ...(target === null ? {} : { target }), ...(trailBy === null ? {} : { trailBy }) };
     place.mutate(request);
   };
   return { values, update, submit, place };

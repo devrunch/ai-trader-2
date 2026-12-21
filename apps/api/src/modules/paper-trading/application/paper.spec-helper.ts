@@ -104,6 +104,11 @@ export class MemoryPaperStore implements PaperStore {
         if (order) Object.assign(order, { triggered: true, updatedAt: at });
         return Promise.resolve();
       },
+      moveTrigger: (id, triggerPrice, trailedThrough, at) => {
+        const order = mine().find(o => o.id === id);
+        if (order?.status === 'open') Object.assign(order, { triggerPrice, trailedThrough, updatedAt: at });
+        return Promise.resolve();
+      },
       insertFill: fill => {
         if (this.state.fills.some(f => f.orderId === fill.orderId)) return Promise.reject(new Error('unique violation'));
         this.state.fills.push(structuredClone(fill));

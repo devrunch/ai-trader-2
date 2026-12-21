@@ -85,6 +85,21 @@ describe('MatchOpenOrders FR-PT-2, NFR-RB-4', () => {
     expect(store.state.positions[0]).toMatchObject({ quantity: 0 });
   });
 
+  it('trails the stop of a position entered with a trail, saves each move, and fills it at the trailed level', async () => {
+    await place.execute('user-1', request({ type: 'market', limitPrice: undefined, trailBy: 10 }));
+    const stop = () => store.state.orders.find(o => o.parentOrderId !== null && o.type === 'stop');
+    expect(stop()).toMatchObject({ side: 'sell', quantity: 10, triggerPrice: 1490, trailBy: 10 });
+    market.bars.set(INFY.id, [bar(1, 1500, 1512, 1499, 1510), bar(2, 1510, 1525, 1508, 1522)]);
+    clock.now = minute(3);
+    await match.execute();
+    expect(stop()).toMatchObject({ status: 'open', triggerPrice: 1515 });
+    market.bars.set(INFY.id, [bar(1, 1500, 1512, 1499, 1510), bar(2, 1510, 1525, 1508, 1522), bar(3, 1520, 1521, 1511, 1512)]);
+    clock.now = minute(4);
+    await match.execute();
+    expect(stop()).toMatchObject({ status: 'filled', fillPrice: 1515 });
+    expect(store.state.positions[0]).toMatchObject({ quantity: 0, realisedPnl: 150 });
+  });
+
   it('ignores bars at or after an order expires', async () => {
     const order = await place.execute('user-1', request({}));
     market.bars.set(INFY.id, [{ ...bar(1, 1480, 1480, 1480, 1480), time: order.expiresAt }]);

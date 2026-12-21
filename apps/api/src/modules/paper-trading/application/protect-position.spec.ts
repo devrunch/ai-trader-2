@@ -34,4 +34,12 @@ describe('ProtectPosition (stop-loss and target on an open position)', () => {
     await expect(protect.execute('user-1', { instrumentId: INFY.id, product: 'MIS', target: 1490 })).rejects.toThrow('target for a long position must be above the price (1500)');
     await expect(protect.execute('user-1', { instrumentId: INFY.id, product: 'CNC', stopLoss: 1480 })).rejects.toThrow('No open CNC position');
   });
+
+  it('turns the stop into a trailing stop, starting a trail away from the price when no stop is set, and null stops the trailing', async () => {
+    await protect.execute('user-1', { instrumentId: INFY.id, product: 'MIS', trailBy: 12 });
+    expect(store.state.orders.filter(o => o.parentOrderId !== null && o.status === 'open').map(o => [o.type, o.triggerPrice, o.trailBy])).toEqual([['stop', 1488, 12]]);
+    await protect.execute('user-1', { instrumentId: INFY.id, product: 'MIS', trailBy: null });
+    expect(store.state.orders.filter(o => o.parentOrderId !== null && o.status === 'open').map(o => [o.type, o.triggerPrice, o.trailBy])).toEqual([['stop', 1488, null]]);
+  });
 });
+

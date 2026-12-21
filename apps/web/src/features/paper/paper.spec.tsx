@@ -10,7 +10,7 @@ const account = { id: 'a', currency: 'INR', initialCash: 1e6, cash: 999_970, use
 const order = (patch: Record<string, unknown> = {}) => ({
   id: '00000000-0000-4000-8000-0000000000aa', clientOrderId: 'web-1', instrumentId: 'NSE:INFY', currency: 'INR', side: 'buy', type: 'limit', product: 'MIS', quantity: 10,
   limitPrice: 1490, triggerPrice: null, stopLoss: null, target: null, status: 'open', triggered: false, rejectReason: null, closeReason: null,
-  parentOrderId: null, fillPrice: null, note: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1, ...patch,
+  parentOrderId: null, fillPrice: null, note: null, trailBy: null, placedAt: 1, expiresAt: 2, filledAt: null, updatedAt: 1, ...patch,
 });
 const position = { instrumentId: 'NSE:INFY', currency: 'INR', product: 'MIS', quantity: 10, averagePrice: 1490, realisedPnl: 0, lastPrice: 1500, unrealisedPnl: 100, squareOffAt: 2 };
 const placed: Array<Record<string, unknown>> = [];
@@ -158,8 +158,9 @@ it('sets a stop loss and target on an open position, and closes part of it', asy
   fireEvent.click(await screen.findByRole('button', { name: 'Stop / target' }));
   fireEvent.change(screen.getByLabelText('Stop loss'), { target: { value: '1475' } });
   fireEvent.change(screen.getByLabelText('Target'), { target: { value: '1540' } });
+  fireEvent.change(screen.getByLabelText('Trailing stop'), { target: { value: '12' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => { expect(protects).toEqual([{ instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1475, target: 1540 }]); });
+  await waitFor(() => { expect(protects).toEqual([{ instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1475, target: 1540, trailBy: 12 }]); });
   fireEvent.click(await screen.findByRole('button', { name: 'Stop / target' }));
   fireEvent.change(screen.getByLabelText('Close quantity'), { target: { value: '4' } });
   fireEvent.click(screen.getByRole('button', { name: 'Close part' }));
@@ -176,10 +177,12 @@ it('places an SL-M order in lots with a stop loss and target, offering NRML for 
   fireEvent.change(screen.getByLabelText('Trigger price'), { target: { value: '25800' } });
   fireEvent.change(screen.getByLabelText('Stop loss'), { target: { value: '25850' } });
   fireEvent.change(screen.getByLabelText('Target'), { target: { value: '25700' } });
-  expect(screen.getByText('Risk 50.00 per unit · reward:risk 2.00')).toBeDefined();
+  fireEvent.change(screen.getByLabelText('Trailing stop'), { target: { value: '20' } });
+  expect(screen.getByText('Risk ₹6,500.00 · Reward ₹13,000.00 · reward:risk 2.00')).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Place paper sell' }));
   await waitFor(() => { expect(placed).toHaveLength(1); });
-  expect(placed[0]).toMatchObject({ instrumentId: 'NSE:NIFTY1!', side: 'sell', type: 'stop', product: 'NRML', quantity: 130, triggerPrice: 25800, stopLoss: 25850, target: 25700 });
+  expect(placed[0]).toMatchObject({ instrumentId: 'NSE:NIFTY1!', side: 'sell', type: 'stop', product: 'NRML', quantity: 130, triggerPrice: 25800, stopLoss: 25850, target: 25700,
+    trailBy: 20 });
   expect(placed[0]).not.toHaveProperty('limitPrice');
 });
 

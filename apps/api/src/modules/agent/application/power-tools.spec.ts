@@ -348,3 +348,10 @@ it('sets the stop-loss and target of an open paper position through the venue, k
   expect(d.protect).toHaveBeenCalledWith('u1', { instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1470 });
 });
 
+it('turns the stop of a paper position into a trailing stop when given trailBy', async () => {
+  const d = desk();
+  const tool = byName(buildPaperTools(trader(d), deps), 'setPaperStopTarget');
+  expect(await tool?.call(ctx, { symbol: 'NSE:INFY', product: 'MIS', trailBy: 12 })).toMatchObject({ ok: true });
+  expect(d.protect).toHaveBeenCalledWith('u1', { instrumentId: 'NSE:INFY', product: 'MIS', trailBy: 12 });
+});
+

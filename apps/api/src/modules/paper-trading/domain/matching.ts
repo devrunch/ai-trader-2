@@ -9,6 +9,10 @@ export interface WorkingOrder {
   type: PaperOrderType;
   limitPrice: number | null;
   triggerPrice: number | null;
+  /** A trailing stop's distance: after each bar the stop moves toward the price by the bar's best price less this, never back. */
+  trailBy: number | null;
+  /** Start time of the last bar a trailing stop has already been moved through; those bars are not tested again. */
+  trailedThrough: number | null;
   triggered: boolean;
   placedAt: number;
   tick: number;
@@ -16,7 +20,7 @@ export interface WorkingOrder {
   slippageAt: (at: number) => number;
 }
 
-export type MatchResult = { kind: 'fill'; price: number; slippage: number; at: number } | { kind: 'none'; triggered: boolean };
+export type MatchResult = { kind: 'fill'; price: number; slippage: number; at: number } | { kind: 'none'; triggered: boolean; triggerPrice?: number; trailedThrough?: number };
 
 const BAR_MS = 60_000;
 
@@ -26,15 +30,26 @@ const BAR_MS = 60_000;
  */
 export function matchOrder(order: WorkingOrder, bars: readonly PriceBar[]): MatchResult {
   let triggered = order.triggered;
+  let trigger = order.triggerPrice;
+  const trails = order.type === 'stop' && order.trailBy !== null && order.trailBy > 0 && trigger !== null;
+  let through = order.trailedThrough;
   for (const bar of bars) {
     if (bar.time + BAR_MS <= order.placedAt) continue;
+    if (through !== null && bar.time <= through) continue;
     const placementBar = bar.time <= order.placedAt;
     if (placementBar && order.type === 'market') continue;
-    const result = evaluate({ ...order, triggered }, placementBar ? point(bar.close) : bar, Math.max(bar.time, order.placedAt));
+    const priced = placementBar ? point(bar.close) : bar;
+    const result = evaluate({ ...order, triggered, triggerPrice: trigger }, priced, Math.max(bar.time, order.placedAt));
     if (result.kind === 'fill') return result;
     triggered = result.triggered;
+    // The stop is checked against the bar before it trails it, so one bar never both moves the stop and hits the moved stop.
+    if (trails && trigger !== null && order.trailBy !== null) {
+      trigger = order.side === 'sell' ? Math.max(trigger, roundToTick(priced.high - order.trailBy, order.tick, 'down'))
+        : Math.min(trigger, roundToTick(priced.low + order.trailBy, order.tick, 'up'));
+      through = bar.time;
+    }
   }
-  return { kind: 'none', triggered };
+  return trails && trigger !== null && through !== null ? { kind: 'none', triggered, triggerPrice: trigger, trailedThrough: through } : { kind: 'none', triggered };
 }
 
 /** Evaluates against one live price, as at placement with a fresh quote. */

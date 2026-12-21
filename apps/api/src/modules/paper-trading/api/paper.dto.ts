@@ -15,7 +15,7 @@ export function toOrderDto(order: InCurrency<OrderRecord>): PaperOrder {
     id: order.id, clientOrderId: order.clientOrderId, instrumentId: order.instrumentId, currency: order.currency, side: order.side, type: order.type, product: order.product,
     quantity: order.quantity, limitPrice: order.limitPrice, triggerPrice: order.triggerPrice, stopLoss: order.stopLoss, target: order.target,
     status: order.status, triggered: order.triggered, rejectReason: order.rejectReason, closeReason: order.closeReason, parentOrderId: order.parentOrderId,
-    fillPrice: order.fillPrice, note: order.note, placedAt: order.placedAt, expiresAt: order.expiresAt, filledAt: order.filledAt, updatedAt: order.updatedAt,
+    fillPrice: order.fillPrice, note: order.note, trailBy: order.trailBy, placedAt: order.placedAt, expiresAt: order.expiresAt, filledAt: order.filledAt, updatedAt: order.updatedAt,
   };
 }
 

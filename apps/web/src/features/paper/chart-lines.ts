@@ -24,7 +24,7 @@ export function chartLines(positions: readonly PaperPosition[], orders: readonly
     const at = formatMoney(price, o.currency);
     if (o.parentOrderId !== null) {
       const stop = o.type === 'stop';
-      lines.push({ key: `ord:${o.id}`, kind: stop ? 'stop' : 'target', price, tone: stop ? 'down' : 'up', label: `${stop ? 'Stop' : 'Target'} ${at}`, order: o });
+      lines.push({ key: `ord:${o.id}`, kind: stop ? 'stop' : 'target', price, tone: stop ? 'down' : 'up', label: `${stop ? 'Stop' : 'Target'} ${at}${o.trailBy === null ? '' : ` · trailing ${String(o.trailBy)}`}`, order: o });
     } else {
       lines.push({ key: `ord:${o.id}`, kind: 'order', price, tone: 'accent', label: `${o.side === 'buy' ? 'Buy' : 'Sell'} ${String(o.quantity)} ${TYPE[o.type]} @ ${at}`, order: o });
     }

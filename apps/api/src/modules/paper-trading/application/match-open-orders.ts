@@ -50,6 +50,9 @@ export class MatchOpenOrders {
           return current?.status === 'open' ? fillOrder(tx, current, result, this.deps) : false;
         });
         if (done) filled++;
+      } else if (result.trailedThrough !== undefined && result.triggerPrice !== undefined && result.trailedThrough !== order.trailedThrough) {
+        const { triggerPrice, trailedThrough } = result;
+        await this.store.inAccount(order.accountId, tx => tx.moveTrigger(order.id, triggerPrice, trailedThrough, this.deps.clock()));
       } else if (result.triggered && !order.triggered) {
         await this.store.inAccount(order.accountId, tx => tx.markTriggered(order.id, this.deps.clock()));
         triggered++;
