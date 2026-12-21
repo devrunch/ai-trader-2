@@ -98,14 +98,44 @@ describe('MastraRunner', () => {
     expect((await done).outcome).toBe('budget:tokens');
   });
 
-  it('ends the turn with a plain notice when the token budget runs out', async () => {
+  it('answers from what it already looked up when the budget runs out before the answer, instead of ending empty', async () => {
     const q = quoteTool();
-    const runner = new MastraRunner({ name: 'mock/model', primary: new MockLanguageModelV4({ doStream: [toolCallStep(), textStep()] }), tools: [q.tool] });
+    const model = new MockLanguageModelV4({ doStream: [toolCallStep(), textStep()] });
+    const runner = new MastraRunner({ name: 'mock/model', primary: model, tools: [q.tool] });
+    const { stream, done } = runner.run({ system: 'sys', messages: user, ctx, signal: new AbortController().signal,
+      budget: new TurnBudget({ maxRounds: 5, maxMs: 60_000, maxTokens: 50 }) });
+    const chunks = await drain(stream);
+    expect(chunks).toContainEqual(expect.objectContaining({ type: 'text-delta', delta: 'RELIANCE is at 1325.' }));
+    expect(chunks.some(c => (c as { type: string }).type === 'data-notice')).toBe(false);
+    const finalPrompt = JSON.stringify(model.doStreamCalls.at(-1)?.prompt);
+    expect(finalPrompt).toContain('Price of Reliance?');
+    expect(finalPrompt).toContain('getQuote');
+    expect(finalPrompt).toContain('1325');
+    expect(model.doStreamCalls.at(-1)?.tools ?? []).toEqual([]);
+    expect((await done).outcome).toBe('budget:tokens');
+  });
+
+  it('ends with a plain notice only when even the final answer fails', async () => {
+    const q = quoteTool();
+    let calls = 0;
+    const model = new MockLanguageModelV4({ doStream: () => { calls++; return calls === 1 ? Promise.resolve(toolCallStep()) : Promise.reject(new Error('provider down')); } });
+    const runner = new MastraRunner({ name: 'mock/model', primary: model, tools: [q.tool] });
     const { stream, done } = runner.run({ system: 'sys', messages: user, ctx, signal: new AbortController().signal,
       budget: new TurnBudget({ maxRounds: 5, maxMs: 60_000, maxTokens: 50 }) });
     const chunks = await drain(stream);
     expect(chunks.find(c => (c as { type: string }).type === 'data-notice')).toMatchObject({ data: { kind: 'budget', reason: 'tokens' } });
     expect((await done).outcome).toBe('budget:tokens');
+  });
+
+  it('stops a turn whose lookups outrun its time and still answers', async () => {
+    const slow = quoteTool(vi.fn(() => new Promise(resolve => { setTimeout(() => { resolve({ price: 1325 }); }, 400); })));
+    const model = new MockLanguageModelV4({ doStream: [toolCallStep(), textStep()] });
+    const runner = new MastraRunner({ name: 'mock/model', primary: model, tools: [slow.tool] });
+    const { stream, done } = runner.run({ system: 'sys', messages: user, ctx, signal: new AbortController().signal,
+      budget: new TurnBudget({ maxRounds: 5, maxMs: 100, maxTokens: 100_000 }) });
+    const chunks = await drain(stream);
+    expect(chunks).toContainEqual(expect.objectContaining({ type: 'text-delta', delta: 'RELIANCE is at 1325.' }));
+    expect((await done).outcome).toBe('budget:time');
   });
 
   it('falls back to the second model when the first one fails', async () => {

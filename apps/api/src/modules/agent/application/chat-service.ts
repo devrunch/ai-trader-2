@@ -1,5 +1,5 @@
 import { RateLimitedError, UnavailableError } from '../../../shared/errors';
-import { TurnBudget } from '../domain/turn-budget';
+import { TurnBudget, FINAL_ANSWER_MS } from '../domain/turn-budget';
 import type { ToolContext } from './guarded-tool';
 import type { ActivePrompt } from './prompt-registry';
 
@@ -66,7 +66,7 @@ export class ChatService {
     const lessons = this.stores.lessons ? await this.stores.lessons().catch(() => '') : '';
     const { stream, done } = runner.run({ system: prompt.content + remembered + (lessons ? `\n\n${lessons}` : ''), messages: [...history, turn.message], budget,
       ctx: { userId: turn.userId, conversationId: turn.threadId, turnId },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(this.opts.turnTimeoutMs)]) });
+      signal: AbortSignal.any([signal, AbortSignal.timeout(this.opts.turnTimeoutMs + FINAL_ANSWER_MS)]) });
     void this.record(turnId, turn, done);
     return stream;
   }
@@ -84,7 +84,7 @@ export class ChatService {
     let reply = '';
     try {
       const stream = await this.start({ userId, threadId, message: { id: this.env.id(), role: 'user', parts: [{ type: 'text', text }] } },
-        AbortSignal.timeout(this.opts.turnTimeoutMs + 5000));
+        AbortSignal.timeout(this.opts.turnTimeoutMs + FINAL_ANSWER_MS + 5000));
       const reader = stream.getReader();
       for (;;) {
         const next = await reader.read();

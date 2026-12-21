@@ -2,11 +2,11 @@ import { Agent, type ModelWithRetries } from '@mastra/core/agent';
 import { RequestContext } from '@mastra/core/request-context';
 import { createTool } from '@mastra/core/tools';
 import { toAISdkStream } from '@mastra/ai-sdk';
-import { createUIMessageStream, type LanguageModel, type UIMessage } from 'ai';
+import { createUIMessageStream, streamText, type LanguageModel, type UIMessage, type UIMessageStreamWriter } from 'ai';
 import type { AgentRunner, RunDone, RunInput } from '../application/chat-service';
 import type { GuardedTool, ToolContext } from '../application/guarded-tool';
 import { SpecialTokenFilter } from './special-tokens';
-import { TurnBudget } from '../domain/turn-budget';
+import { FINAL_ANSWER_MS, TurnBudget } from '../domain/turn-budget';
 
 type Model = Exclude<LanguageModel, string>;
 const TOOL_CONTEXT = 'tool-context';
@@ -16,6 +16,10 @@ const BUDGET = 'turn-budget';
 /** Tools that are the answer itself (a trade card, a view): they still run while wrapping up. */
 const ANSWER_TOOLS = new Set(['presentTradePlan', 'showView', 'showCustomView']);
 const WRAP_UP = { ok: false, reason: 'TIME_TO_ANSWER', detail: 'No more lookups this turn. Answer the user now from what you already have.' } as const;
+
+const GATHERED_CHARS = 12_000;
+const FINAL_INSTRUCTION = 'Your lookups for this turn are done; no more tools. Answer the request now from the results above: give the levels, '
+  + 'the reasoning and what would change your view. If something you wanted is missing, say what and answer with what you have.';
 
 const budgetText: Record<string, string> = {
   rounds: 'This answer needed more steps than one turn allows. Ask a narrower question or continue in a new message.',
@@ -34,12 +38,14 @@ const withFallback = (primary: Model, fallback: Model): ModelWithRetries[] => [{
 export class MastraRunner implements AgentRunner {
   readonly model: string;
   private readonly agent: Agent;
+  private readonly primary: Model;
   private readonly activeTools: ((ctx: ToolContext) => string[]) | undefined;
   private readonly endTurn: ((ctx: ToolContext) => void) | undefined;
 
   constructor(opts: { name: string; primary: Model; fallback?: Model; tools: Array<GuardedTool<unknown, unknown>>;
     /** The tool names the model may see at this step; absent means all. */ activeTools?: (ctx: ToolContext) => string[]; endTurn?: (ctx: ToolContext) => void }) {
     this.model = opts.name;
+    this.primary = opts.primary;
     this.activeTools = opts.activeTools;
     this.endTurn = opts.endTurn;
     const tools = Object.fromEntries(opts.tools.map(tool => [tool.name, createTool({
@@ -75,6 +81,8 @@ export class MastraRunner implements AgentRunner {
     requestContext.set(SYSTEM, input.system);
     requestContext.set(BUDGET, input.budget);
     const original = input.messages as UIMessage[];
+    // The budget is checked after each step; a lookup that hangs is stopped here, so the turn still has time to answer.
+    const watchdog = setTimeout(() => { if (!exceeded) { exceeded = 'time'; abort.abort(new Error('budget:time')); } }, input.budget.remaining().ms);
 
     const stream = createUIMessageStream<UIMessage>({
       originalMessages: original,
@@ -97,6 +105,7 @@ export class MastraRunner implements AgentRunner {
         const filters = new Map<string, SpecialTokenFilter>();
         let finish: (typeof writer.write extends (chunk: infer C) => void ? C : never) | null = null;
         let answered = false;
+        const gathered = new Map<string, { name: string; input: unknown; output: unknown }>();
         try {
           for (;;) {
             const next = await reader.read();
@@ -104,6 +113,8 @@ export class MastraRunner implements AgentRunner {
             const chunk = next.value;
             if (chunk.type === 'finish') finish = chunk;
             else if (chunk.type === 'tool-input-available' && ANSWER_TOOLS.has(chunk.toolName)) { answered = true; writer.write(chunk); }
+            else if (chunk.type === 'tool-input-available') { gathered.set(chunk.toolCallId, { name: chunk.toolName, input: chunk.input, output: undefined }); writer.write(chunk); }
+            else if (chunk.type === 'tool-output-available') { const call = gathered.get(chunk.toolCallId); if (call) call.output = chunk.output; writer.write(chunk); }
             else if (chunk.type === 'text-delta') {
               if (chunk.delta.trim()) answered = true;
               const delta = (filters.get(chunk.id) ?? filters.set(chunk.id, new SpecialTokenFilter()).get(chunk.id))?.push(chunk.delta) ?? chunk.delta;
@@ -117,12 +128,16 @@ export class MastraRunner implements AgentRunner {
         } catch (error) {
           if (!exceeded && !input.signal.aborted) throw error;
         }
-        // A turn that already answered (text or a card) ends quietly; the notice is only for a turn cut off with nothing to show.
+        clearTimeout(watchdog);
+        // A turn cut off before it answered still answers, from what it looked up, unless the user left.
+        if (exceeded && !answered && !input.signal.aborted) answered = await this.finalAnswer(writer, original, input.system, [...gathered.values()], input.signal);
+        // A turn that answered (text or a card) ends quietly; the notice is only for a turn that has nothing to show.
         if (exceeded && !answered) writer.write({ type: 'data-notice', data: { kind: 'budget', reason: exceeded, text: budgetText[exceeded] } } as never);
         if (finish) writer.write(finish);
       },
       onError: () => 'The assistant could not answer just now. Try again in a moment.',
       onEnd: ({ messages, isAborted }) => {
+        clearTimeout(watchdog);
         input.signal.removeEventListener('abort', onOuterAbort);
         this.endTurn?.(input.ctx);
         const outcome = exceeded ? `budget:${exceeded}` : isAborted || input.signal.aborted ? 'aborted' : 'ok';
@@ -130,5 +145,37 @@ export class MastraRunner implements AgentRunner {
       },
     });
     return { stream: stream.pipeThrough(new TransformStream({ flush: () => { fail(new Error('stream ended without finishing')); } })), done };
+  }
+
+  /** One more model call with no tools: the answer from the lookups the turn made before it ran out. Returns whether any text went out. */
+  private async finalAnswer(writer: UIMessageStreamWriter, original: UIMessage[], system: string,
+    gathered: Array<{ name: string; input: unknown; output: unknown }>, signal: AbortSignal): Promise<boolean> {
+    const asked = [...original].reverse().find(m => m.role === 'user')?.parts.flatMap(p => (p.type === 'text' ? [p.text] : [])).join(' ') ?? '';
+    let budget = GATHERED_CHARS;
+    const lines: string[] = [];
+    for (const call of gathered) {
+      if (budget <= 0) break;
+      const line = `${call.name}(${JSON.stringify(call.input).slice(0, 200)}) -> ${JSON.stringify(call.output ?? 'no result').slice(0, Math.min(1500, budget))}`;
+      lines.push(line); budget -= line.length;
+    }
+    const id = 'final-answer';
+    const filter = new SpecialTokenFilter();
+    let wrote = false;
+    try {
+      const result = streamText({ model: this.primary, instructions: system, abortSignal: AbortSignal.any([signal, AbortSignal.timeout(FINAL_ANSWER_MS)]),
+        messages: [{ role: 'user', content: `${asked}\n\nWhat your lookups found:\n${lines.join('\n') || 'nothing yet'}\n\n${FINAL_INSTRUCTION}` }] });
+      for await (const delta of result.textStream) {
+        const text = filter.push(delta);
+        if (!text) continue;
+        if (!wrote) { writer.write({ type: 'text-start', id }); wrote = true; }
+        writer.write({ type: 'text-delta', id, delta: text });
+      }
+      const rest = filter.flush();
+      if (rest && wrote) writer.write({ type: 'text-delta', id, delta: rest });
+      if (wrote) writer.write({ type: 'text-end', id });
+    } catch {
+      if (wrote) writer.write({ type: 'text-end', id });
+    }
+    return wrote;
   }
 }

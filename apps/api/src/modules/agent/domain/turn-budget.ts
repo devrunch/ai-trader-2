@@ -1,3 +1,6 @@
+/** Time kept back after a turn's own limit for the answer from what it looked up; callers' timeouts leave room for it. */
+export const FINAL_ANSWER_MS = 30_000;
+
 export interface BudgetLimits { maxRounds: number; maxMs: number; maxTokens: number }
 export type BudgetVerdict = 'ok' | { exceeded: 'rounds' | 'time' | 'tokens' };
 
