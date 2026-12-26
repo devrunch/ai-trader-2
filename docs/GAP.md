@@ -71,7 +71,7 @@ Removed by owner 2026-11-12 (no longer tracked here):
 | FR-AG-11 | Vendored skill sources at pinned commits | partial | day-trader skills adapted (P8-1); AG-1 packs pinned; AG-10 market skills (macro-fx-carry, event-surprise-playbook, commodities-crude-gold, crypto-24x7, us-earnings, india-fno-expiry, india-gap-playbook, screener-ideas, risk-atr-correlation) are our own, no upstream; `listSkills` groups by market |
 | FR-AG-12 | Broker skills removed | done | none present |
 | FR-AG-13 | Skill data via guarded functions | done | skills call the same tools |
-| FR-AG-14 | Skill scripts in isolated sandbox | missing | no AgentCore/sandbox; skills are prompts + `calculate` only |
+| FR-AG-14 | Skill scripts in isolated sandbox | partial | `services/sandbox` runs reviewed Python isolated (SB-1); not deployed, no skill runs in it yet |
 | FR-AG-15 | Admin enables skills; runs record version | missing | no admin skill toggle found |
 | FR-AG-16 | Honest output: sample size, costs, drawdown | partial | P8-1 risk gate and prompts; backtest outputs from Lambda; not systematically enforced |
 | FR-AG-17 | Every write is a confirmed action card | done | `action-cards.ts`, P7-10 |
@@ -137,7 +137,7 @@ Removed by owner 2026-11-12 (no longer tracked here):
 | NFR-PF-5 | Shell bundle ≤ 250 KB gz, split chunks | partial | P1-7 split; no size gate in CI |
 | NFR-PF-6 | First token ≤ 2.5 s p95 | partial | no measurement recorded |
 | NFR-SC-1 | Secrets in Secrets Manager | dropped | Coolify env vars (owner deploy decision); T-005/T-006 keep secrets out of repo |
-| NFR-SC-2 | Sandbox: no network, no credentials | partial | Pine pool is isolated; skill sandbox missing (FR-AG-14) |
+| NFR-SC-2 | Sandbox: no network, no credentials | partial | Pine pool and `services/sandbox` are isolated; the latter is not deployed (FR-AG-14) |
 | NFR-SC-3 | SSRF guard for agent web fetch | partial | guard exists for Pine links only (`pine-source.ts`); no general web fetch |
 | NFR-SC-4 | Compute private, IAM-authenticated | done | `sigv4-fetch.ts`, P6 (Lambda) |
 | NFR-SC-5 | Per-user rate limits on expensive endpoints | partial | `ip-rate-limit.guard.ts`, indicator and tool limiters; chat/backtest/scan coverage not confirmed |
@@ -169,7 +169,7 @@ Removed by owner 2026-11-12 (no longer tracked here):
 | E17 | Database down: `/ready` fails, fast write errors | done | T-009, T-012 |
 | E18 | Redis down: local fallbacks | done | T-009, T-012 |
 | E19 | Bedrock throttled: fallback model | partial | model factory has fallbacks; throttle test not confirmed |
-| E20 | Skill sandbox timeout | missing | no skill sandbox |
+| E20 | Skill sandbox timeout | partial | `services/sandbox` kills and names the limit; no skill uses it yet |
 | E21 | Compute down: features report unavailable | done | P6 |
 | E22 | Job missed/hung: catch-up, kill, heartbeat email | done | P1-2, P1-5, P1-FIX1 |
 | E23 | Instrument renamed/delisted/expired | done | P1-1, P1-4, P1-5, P1-6 |
@@ -190,13 +190,13 @@ Removed by owner 2026-11-12 (no longer tracked here):
 | AC-1 | Every FR/NFR has a passing test or recorded measurement | partial | see table; measurements missing for NFR-PF-* |
 | AC-2 | Every §9 row has a failure-simulation test | partial | rows marked partial/missing above |
 | AC-3 | Full NSE day on staging with forced ws drop, browser disconnect, deploy; zero missing 1-minute bars | missing | T1, T2, T11 pending; no staging |
-| AC-4 | Security review: sandbox no network/credentials; agent has no order path | partial | no broker path by design; no formal review; skill sandbox missing |
+| AC-4 | Security review: sandbox no network/credentials; agent has no order path | partial | no broker path by design; no formal review; `services/sandbox` not deployed |
 | AC-5 | Chart, agent, alert, backtest report the same value per built-in | partial | one engine; no cross-surface equality test; TradingView parity fixtures pending (T10) |
 
 ## Summary
 
-1. Counts (162 rows after 5 owner removals): done 88, partial 57, missing 13, dropped 4.
-2. Missing 1: FR-AG-14/E20, skill scripts in an isolated sandbox (the SRD's safety story for skills).
+1. Counts (162 rows after 5 owner removals): done 88, partial 59, missing 11, dropped 4.
+2. Partial 1: FR-AG-14/E20, `services/sandbox` exists but is not deployed and no skill script runs in it.
 3. Missing 2: AC-3 staging day with forced drops and a zero-gap check, plus T1/T2/T11 real-session tests.
 4. Missing 3: FR-CH-3 multi-chart layouts and FR-CH-4 saved layouts.
 5. Missing 4: FR-CH-1 chart types (Heikin Ashi, Renko, Kagi, Point & Figure, footprint) and FR-IN-16 pane management.

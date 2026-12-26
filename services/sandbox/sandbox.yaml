@@ -1,0 +1,15 @@
+# Everything a run may use. Going over a limit kills the run and reports which key it broke.
+python: "3.13"
+libraries: # exact versions, prebuilt wheels only; built into the image, never installed during a run
+  - numpy==2.5.4
+
+timeout_s: 10 # wall clock, including about 1 s of container start
+memory_mb: 256 # RAM, including /tmp
+cpus: 1 # speed cap: slows the code down, never kills it
+max_processes: 64 # processes and threads
+tmp_mb: 64 # files written to /tmp
+max_output_kb: 256 # stdout and stderr, each
+
+# Service limits: going over one refuses the request before anything runs.
+max_concurrent_runs: 2
+max_request_mb: 8
