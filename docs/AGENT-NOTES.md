@@ -5,7 +5,7 @@ Read this once at the start of a task instead of exploring the repo. Open only t
 ## Layout
 
 - `packages/contracts`: zod schemas and types shared by the API and the web app. A change here needs `pnpm build:packages` before the apps see it.
-- `packages/resilience`, `packages/compute-client`: small shared libraries.
+- `packages/resilience`, `packages/compute-client`, `packages/sandbox-client`: small shared libraries.
 - `apps/api/src/modules/<module>/{domain,application,infrastructure,api}`: NestJS, layered.
   - Another module is imported only through its `application/index.ts` (depcruise rule `module-public-api-only`).
   - Modules: admin-ops, agent, alerts, auth, calendar, compute, fundamentals, health, indicators, instruments, live, market-data, news, notifications, paper-trading, pine-scripts, screener, strategies, watchlists.
@@ -13,6 +13,7 @@ Read this once at the start of a task instead of exploring the repo. Open only t
 - Agent tools: `apps/api/src/modules/agent/application/*-tools.ts`, each built with `guardedTool`, registered in `agent.module.ts`. The system prompt is `agent/prompts/system.md`.
 - `apps/web/src/features/<feature>`: React features. Another feature is imported only through its `index.ts`. Shared UI is in `apps/web/src/shared/ui`: `Page`, `PageHeader`, `Panel`, `Field`, `AiButton` (the gradient is only for AI entry points).
 - `services/compute`: Python backtest service on AWS Lambda.
+- `services/sandbox`: runs reviewed Python in throwaway containers; internal, not deployed (`services/sandbox/README.md`).
 
 ## Database
 
