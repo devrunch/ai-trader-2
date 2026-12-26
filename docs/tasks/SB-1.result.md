@@ -9,6 +9,12 @@ Owner request (2026-12-26): a service, usable only inside this repository, that 
 - `Dockerfile`: copies the new package's manifest, or the production install would miss its dependencies.
 - `docs/GAP.md`: FR-AG-14, E20 and NFR-SC-2 updated.
 
+## Tests
+- `pnpm test:sandbox`: 35 passed on real containers (every limit, isolation, Docker down, outside kill).
+- `services/sandbox` without Docker: 42 passed. `packages/sandbox-client`: 8 passed.
+- Node client against the running service, by hand: a result, a memory kill, a busy refusal and a wrong token.
+- `docker build --target build .`: the production image still builds with the new package.
+
 ## Judgment calls
 - **Access:** loopback by default plus a required token (at least 32 characters), since "in repo only" needs more than an unpublished port.
 - **Not deployed:** it needs control of Docker, which is root on the host, and the Coolify server hosts other sites. Not in `docker-compose.coolify.yml`.
