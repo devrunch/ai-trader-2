@@ -1,9 +1,11 @@
 import type { Bar, BarsResponse, Interval } from '@aitrader/contracts';
 import { withTimeout } from '@aitrader/resilience';
+import { TZDate } from '@date-fns/tz';
+import { startOfISOWeek, startOfMonth } from 'date-fns';
 import { NotFoundError } from '../../../shared/errors';
 import type { EconomicCalendar } from '../../calendar/application/index';
 import type { IndicatorService } from '../../indicators/application/index';
-import { exchangeTimezone, sessionAt, type AggregateLiveBars, type MarketDataService, type MinuteBars } from '../../market-data/application/index';
+import { exchangeTimezone, isMarketOpen, sessionAt, type AggregateLiveBars, type MarketDataService, type MinuteBars } from '../../market-data/application/index';
 import type { NewsService } from '../../news/application/index';
 import type { Readers } from '../application/readers';
 
@@ -29,11 +31,17 @@ function barTime(s: MarketSources, symbol: string, interval: Interval, at: numbe
   return s.aggregate.execute([probe], interval, symbol)[0]?.time ?? null;
 }
 
-/** Weekly and monthly bars stay open overnight; shorter ones end with the session. Second bars are read as they are. */
+/**
+ * Weekly and monthly bars stay open through nights, weekends and holidays, so their period comes from the date alone, as the store's grid dates it.
+ * Shorter bars end with the session. Second bars are read as they are.
+ */
 function formingSince(s: MarketSources, symbol: string, interval: Interval, now: number): number | null {
   if (interval.endsWith('S')) return null;
-  if (interval !== '1W' && interval !== '1M' && !sessionAt(symbol, now)) return null;
-  return barTime(s, symbol, interval, now);
+  if (interval === '1W' || interval === '1M') {
+    const local = new TZDate(now, exchangeTimezone(symbol));
+    return (interval === '1W' ? startOfISOWeek(local) : startOfMonth(local)).getTime();
+  }
+  return sessionAt(symbol, now) ? barTime(s, symbol, interval, now) : null;
 }
 
 async function quoteSince(s: MarketSources, symbol: string, from: number, signal: AbortSignal): Promise<number | null> {
@@ -64,7 +72,8 @@ function barsReader(s: MarketSources): Readers['bars'] {
     async bars(symbol, interval, limit, signal) {
       // One extra, since the newest may be the forming bar.
       const page = await bounded(() => s.market.bars(symbol, interval, { latest: true }, limit + 1), signal);
-      if (page.bars.length === 0) return null;
+      // Old bars from a failing feed must wait, not fire.
+      if (page.bars.length === 0 || (page.status?.state === 'stale' && page.status.reason !== 'MARKET_CLOSED')) return null;
       // A delayed feed's newest bar is still filling until the data passes it.
       const dataNow = s.clock() - (page.status?.state === 'delayed' ? page.status.delayMs : 0);
       const current = formingSince(s, page.resolvedId, interval, dataNow);
@@ -78,7 +87,10 @@ function barsReader(s: MarketSources): Readers['bars'] {
 
 /** Candles are stored under the resolved instrument, so ask for those and answer under the caller's symbol. */
 async function underSymbols<T>(s: MarketSources, symbols: string[], signal: AbortSignal, read: (ids: string[]) => Promise<Map<string, T>>): Promise<Map<string, T>> {
-  const ids = await Promise.all(symbols.map(async symbol => [symbol, (await bounded(() => s.resolve.execute(symbol), signal)).instrument.id.toString()] as const));
+  const resolved = await Promise.allSettled(symbols.map(async symbol => [symbol, (await bounded(() => s.resolve.execute(symbol), signal)).instrument.id.toString()] as const));
+  signal.throwIfAborted();
+  // A symbol that does not resolve reads as no data, so only its own alerts wait.
+  const ids = resolved.flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
   const rows = await bounded(() => read(ids.map(([, id]) => id)), signal);
   return new Map(ids.flatMap(([symbol, id]) => { const row = rows.get(id); return row === undefined ? [] : [[symbol, row] as const]; }));
 }
@@ -88,6 +100,7 @@ function minuteReader(s: MarketSources): Readers['minutes'] {
     window: (symbols, from, to, signal) => underSymbols(s, symbols, signal, ids => s.minutes.window(ids, from, to)),
     changePct: (symbols, minutes, now, signal) => underSymbols(s, symbols, signal, ids => s.minutes.changePct(ids, minutes, now)),
     barTime: (symbol, interval, at) => barTime(s, symbol, interval, at),
+    marketOpen: (symbol, at) => isMarketOpen(symbol.slice(0, symbol.indexOf(':')), at),
   };
 }
 

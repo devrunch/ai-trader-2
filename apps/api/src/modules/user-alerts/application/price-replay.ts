@@ -4,6 +4,8 @@ import { replayed, type Fired, type Outcome, type RunContext } from './outcome';
 import type { MinuteBar } from './readers';
 
 const MINUTE_MS = 60_000;
+/** Longer than the slowest feed's delay, so only a real gap counts. */
+const NO_DATA_MS = 20 * MINUTE_MS;
 const minuteOf = (at: number): number => Math.floor(at / MINUTE_MS) * MINUTE_MS;
 
 /** `lastCheckedAt` is the data cursor here: it moves only past minutes that were read. */
@@ -18,13 +20,12 @@ function observation(ctx: RunContext, alert: Alert, bar: MinuteBar): Observation
     fireKey: `m:${String(bar.time)}:${memory.side ?? 'none'}` };
 }
 
-function replay(ctx: RunContext, alert: Alert, bars: MinuteBar[]): Outcome {
+const waitingOn = (alert: Alert): Alert => alert.waiting ? alert : { ...alert, waiting: true };
+
+function replay(ctx: RunContext, alert: Alert, bars: MinuteBar[], quiet: boolean): Outcome {
   const fresh = bars.filter(b => b.time >= since(alert));
   const newest = fresh.at(-1);
-  if (!newest) {
-    const idle = alert.waiting || alert.lastError !== null ? { ...alert, waiting: false, lastError: null } : alert;
-    return replayed(ctx, alert, idle, []);
-  }
+  if (!newest) return replayed(ctx, alert, quiet ? waitingOn(alert) : alert, []);
   let current = alert;
   const fires: Fired[] = [];
   for (const bar of fresh) {
@@ -32,14 +33,17 @@ function replay(ctx: RunContext, alert: Alert, bars: MinuteBar[]): Outcome {
     current = step.alert;
     if (step.fire) fires.push(step.fire);
   }
-  const result = replayed(ctx, alert, { ...current, lastCheckedAt: newest.time + MINUTE_MS }, fires);
+  const read = { ...current, lastCheckedAt: newest.time + MINUTE_MS };
+  const result = replayed(ctx, alert, quiet ? waitingOn(read) : read, fires);
   // The live path holds its own copy of the side.
   return { ...result, publish: result.caughtUp };
 }
 
 /** Price levels of one symbol, judged over the completed minutes each alert has not seen. */
 export async function replayPrices(ctx: RunContext, symbol: string, alerts: Alert[]): Promise<Outcome[]> {
-  const from = Math.min(...alerts.map(since));
-  const window = await ctx.readers.minutes.window([symbol], from, minuteOf(ctx.now), ctx.signal);
-  return alerts.map(a => replay(ctx, a, window.get(symbol) ?? []));
+  const recent = ctx.now - NO_DATA_MS;
+  const from = Math.min(minuteOf(recent), ...alerts.map(since));
+  const bars = (await ctx.readers.minutes.window([symbol], from, minuteOf(ctx.now), ctx.signal)).get(symbol) ?? [];
+  const quiet = ctx.readers.minutes.marketOpen(symbol, ctx.now) && !bars.some(b => b.time >= minuteOf(recent));
+  return alerts.map(a => replay(ctx, a, bars, quiet));
 }

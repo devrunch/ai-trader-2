@@ -44,7 +44,7 @@ export class MinuteEvaluator {
     for (const outcome of outcomes) {
       if (outcome.after === outcome.before) continue;
       try {
-        fired += await this.save(outcome);
+        fired += await this.deliver(outcome);
       } catch (error) {
         this.hooks.warn(`alert ${outcome.before.id} result not saved or delivered: ${messageOf(error)}`);
       }
@@ -52,14 +52,22 @@ export class MinuteEvaluator {
     return fired;
   }
 
-  /** Fires only once the save holds, so a pause or delete that got there first never fires. */
-  private async save({ before, after, fires, caughtUp, publish }: Outcome): Promise<number> {
-    if (!await this.store.saveEvaluation(after, before.updatedAt)) return 0;
+  /**
+   * Fires before saving: a failed delivery leaves the alert unsaved, so the next run fires it again, and the fire key makes a repeat harmless.
+   */
+  private async deliver({ before, after, fires, caughtUp, publish }: Outcome): Promise<number> {
     let fired = 0;
     for (const fire of fires) {
-      if (await this.firer.fire(after, fire, { caughtUp })) fired += 1;
+      try {
+        if (await this.firer.fire(after, fire, { caughtUp })) fired += 1;
+      } catch (error) {
+        this.hooks.warn(`alert ${before.id} fire not delivered, will retry: ${messageOf(error)}`);
+        return fired;
+      }
     }
-    if (publish) await this.hooks.changes.publish({ userId: after.userId, alertId: after.id });
+    if (await this.store.saveEvaluation(after, before.updatedAt) && publish) {
+      await this.hooks.changes.publish({ userId: after.userId, alertId: after.id });
+    }
     return fired;
   }
 }

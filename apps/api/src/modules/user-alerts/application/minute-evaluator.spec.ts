@@ -26,9 +26,15 @@ const minuteBar = (time: number, open: number, close: number, high = Math.max(op
 
 function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?: number | null; saved?: boolean } = {}) {
   const saved: Alert[] = [];
+  const rows = [...alerts];
   const store: Pick<AlertStore, 'active' | 'saveEvaluation'> = {
-    active: () => Promise.resolve(alerts),
-    saveEvaluation: vi.fn((a: Alert) => { saved.push(a); return Promise.resolve(opts.saved ?? true); }),
+    active: () => Promise.resolve([...rows]),
+    saveEvaluation: vi.fn((a: Alert) => {
+      saved.push(a);
+      if (opts.saved === false) return Promise.resolve(false);
+      rows.splice(rows.findIndex(r => r.id === a.id), 1, a);
+      return Promise.resolve(true);
+    }),
   };
   const fire = vi.fn<FireSink['fire']>(() => Promise.resolve(true));
   const tick: TickPaths = { pathOf: () => opts.path ?? 'minute', lastUpdateAt: () => opts.lastUpdateAt ?? null };
@@ -38,6 +44,7 @@ function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?:
     minutes: {
       window: vi.fn<Readers['minutes']['window']>(() => Promise.resolve(new Map())),
       changePct: vi.fn<Readers['minutes']['changePct']>(() => Promise.resolve(new Map([['NSE:A', 3]]))),
+      marketOpen: vi.fn<Readers['minutes']['marketOpen']>(() => false),
       barTime: vi.fn<Readers['minutes']['barTime']>((_s, _i, at) => Math.floor(at / (15 * MIN)) * 15 * MIN),
     },
     feeds: {
@@ -134,7 +141,7 @@ describe('MinuteEvaluator price alerts', () => {
     const h = setup([alert('a', level, { lastCheckedAt: NOW - 3 * MIN, eval: { side: 'below', lastValue: 99 } })], { path: 'tick', lastUpdateAt: NOW - 3 * MIN });
     h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(3), 99, 99), minuteBar(minute(2), 99, 101)]]]));
     await h.run();
-    expect(h.readers.minutes.window).toHaveBeenCalledWith(['NSE:A'], minute(3), minute(0), expect.any(AbortSignal));
+    expect(h.readers.minutes.window).toHaveBeenCalledWith(['NSE:A'], minute(20), minute(0), expect.any(AbortSignal));
     expect(h.fire).toHaveBeenCalledWith(expect.objectContaining({ fireCount: 1 }), expect.objectContaining({ key: `m:${String(minute(2))}:below` }), { caughtUp: true });
     expect(h.publish).toHaveBeenCalledWith({ userId: 'u1', alertId: 'a' });
   });
@@ -150,7 +157,7 @@ describe('MinuteEvaluator price alerts', () => {
     const h = setup([alert('a', level, { lastCheckedAt: null, createdAt: NOW - 2 * MIN })]);
     h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(2), 99, 99), minuteBar(minute(1), 99, 102)]]]));
     await h.run();
-    expect(h.readers.minutes.window).toHaveBeenCalledWith(['NSE:A'], minute(2), minute(0), expect.any(AbortSignal));
+    expect(h.readers.minutes.window).toHaveBeenCalledWith(['NSE:A'], minute(20), minute(0), expect.any(AbortSignal));
     expect(h.fire).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ value: 102, barTime: minute(1) }), { caughtUp: false });
     expect(h.publish).not.toHaveBeenCalled();
   });
@@ -184,14 +191,58 @@ describe('MinuteEvaluator price alerts', () => {
     expect(h.last('a')).toMatchObject({ waiting: true, lastCheckedAt: NOW - 5 * MIN });
   });
 
-  it('does not fire when a user change won the race', async () => {
+  it('keeps a delivered fire but no notice when a user change won the save', async () => {
     const h = setup([alert('a', level, { eval: { side: 'below', lastValue: 99 } })], { saved: false, path: 'tick' });
     h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(1), 99, 101)]]]));
     const res = await h.run();
     expect(h.store.saveEvaluation).toHaveBeenCalledWith(expect.anything(), NOW - 3_600_000);
-    expect(h.fire).not.toHaveBeenCalled();
+    expect(h.fire).toHaveBeenCalledTimes(1);
     expect(h.publish).not.toHaveBeenCalled();
-    expect(res.fired).toBe(0);
+    expect(res.fired).toBe(1);
+  });
+
+  it('marks a price alert waiting when the market is open and no minute arrived for 20 minutes', async () => {
+    const h = setup([alert('a', level)]);
+    h.readers.minutes.marketOpen.mockReturnValue(true);
+    h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(21), 99, 99)]]]));
+    await h.run();
+    expect(h.last('a')).toMatchObject({ waiting: true, lastCheckedAt: NOW - MIN });
+  });
+
+  it('leaves waiting as it was while a recent minute exists or the market is closed', async () => {
+    const h = setup([alert('a', level, { waiting: true })]);
+    h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(19), 99, 99)]]]));
+    await h.run();
+    expect(h.saved).toEqual([]);
+  });
+});
+
+describe('MinuteEvaluator delivery', () => {
+  const crossing = () => alert('a', rsi('NSE:A', 70), { frequency: 'every-time', eval: { side: 'below' } });
+
+  it('fires again next run when delivery failed', async () => {
+    const h = setup([crossing(), alert('b', rsi('NSE:A', 70), { eval: { side: 'below' } })]);
+    let down = true;
+    const delivered: string[] = [];
+    h.fire.mockImplementation(a => {
+      if (a.id === 'a' && down) return Promise.reject(new Error('sink down'));
+      delivered.push(a.id);
+      return Promise.resolve(true);
+    });
+    await h.run();
+    expect(h.saved.map(a => a.id)).toEqual(['b']);
+    expect(h.warn).toHaveBeenCalledTimes(1);
+    down = false;
+    await h.run();
+    expect(delivered).toEqual(['b', 'a']);
+    expect(h.last('a')).toMatchObject({ fireCount: 1, eval: { side: 'above' } });
+  });
+
+  it('does not fire twice across two runs', async () => {
+    const h = setup([crossing()]);
+    await h.run();
+    await h.run();
+    expect(h.fire).toHaveBeenCalledTimes(1);
   });
 });
 

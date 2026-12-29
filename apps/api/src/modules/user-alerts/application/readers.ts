@@ -18,6 +18,7 @@ interface MinuteReader {
   changePct(symbols: string[], minutes: number, now: number, signal: AbortSignal): Promise<Map<string, number | null>>;
   /** Open time of the interval bar that holds `at`; null outside trading. */
   barTime(symbol: string, interval: Interval, at: number): number | null;
+  marketOpen(symbol: string, at: number): boolean;
 }
 
 interface FeedReader {

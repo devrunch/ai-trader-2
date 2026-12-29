@@ -57,6 +57,29 @@ describe('marketReaders bars', () => {
     expect(await readers.bars.bars('NSE:A', '15', 500, signal)).toMatchObject({ bars: [], forming: { time: CURRENT - 900_000, close: 98 } });
   });
 
+  it('waits instead of judging stale bars', async () => {
+    const { sources, readers } = setup();
+    const bars = [bar(CURRENT - 900_000, 99)];
+    sources.market.bars.mockResolvedValue({ resolvedId: 'NSE:A', bars, status: { state: 'stale', reason: 'PROVIDER_DOWN' } });
+    expect(await readers.bars.bars('NSE:A', '15', 500, signal)).toBeNull();
+    sources.market.bars.mockResolvedValue({ resolvedId: 'NSE:A', bars, status: { state: 'stale', reason: 'MARKET_CLOSED' } });
+    expect(await readers.bars.bars('NSE:A', '15', 500, signal)).not.toBeNull();
+  });
+
+  const ist = (date: string): number => Date.parse(`${date}T00:00:00+05:30`);
+  it.each([
+    ['1W', 'a Saturday', '2026-11-21T06:00:00Z', ist('2026-11-09'), ist('2026-11-16')],
+    ['1W', 'a mid-week holiday', '2026-11-24T06:00:00Z', ist('2026-11-16'), ist('2026-11-23')],
+    ['1M', 'a Saturday', '2026-11-21T06:00:00Z', ist('2026-10-01'), ist('2026-11-01')],
+    ['1M', 'a mid-week holiday', '2026-11-24T06:00:00Z', ist('2026-10-01'), ist('2026-11-01')],
+  ] as const)('keeps the %s bar forming on %s', async (interval, _day, now, previous, current) => {
+    const { sources, readers } = setup(Date.parse(now));
+    sources.market.bars.mockResolvedValue({ resolvedId: 'NSE:A', bars: [bar(previous, 90), bar(current, 100)], status: { state: 'stale', reason: 'MARKET_CLOSED' } });
+    sources.minutes.window.mockResolvedValue(new Map());
+    sources.quote.execute.mockRejectedValue(new NotFoundError('No price yet'));
+    expect(await readers.bars.bars('NSE:A', interval, 500, signal)).toMatchObject({ bars: [{ time: previous }], forming: { time: current, close: 100 } });
+  });
+
   it('is null without any bars', async () => {
     const { sources, readers } = setup();
     sources.market.bars.mockResolvedValue({ resolvedId: 'NSE:A', bars: [] });
@@ -72,6 +95,19 @@ describe('marketReaders minutes', () => {
     expect(sources.minutes.window).toHaveBeenCalledWith(['NSE:A'], CURRENT, NOW);
     expect(window.get('NSE:A1!')).toHaveLength(2);
     expect((await readers.minutes.changePct(['NSE:A1!'], 15, NOW, signal)).get('NSE:A1!')).toBe(2);
+  });
+
+  it('evaluates other symbols when one does not resolve', async () => {
+    const { sources, readers } = setup();
+    sources.resolve.execute.mockRejectedValueOnce(new NotFoundError('Unknown instrument'));
+    const moves = await readers.minutes.changePct(['NSE:GONE', 'NSE:A'], 15, NOW, signal);
+    expect([...moves]).toEqual([['NSE:A', 2]]);
+    expect(sources.minutes.changePct).toHaveBeenCalledWith(['NSE:A'], 15, NOW);
+  });
+
+  it('knows whether a symbol\'s market is open', () => {
+    expect(setup().readers.minutes.marketOpen('NSE:A', NOW)).toBe(true);
+    expect(setup().readers.minutes.marketOpen('NSE:A', Date.parse('2026-11-21T06:00:00Z'))).toBe(false);
   });
 
   it('places a time on its interval bar', () => {
