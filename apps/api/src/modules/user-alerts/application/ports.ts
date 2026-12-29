@@ -11,6 +11,7 @@ export interface AlertStore {
   /**
    * Writes only what a check owns: eval, waiting, lastError, fireCount, lastFiredAt, lastCheckedAt, and state when it becomes fired or expired.
    * Writes nothing and returns false unless the stored updatedAt is `expectedUpdatedAt`, so a check cannot undo a later user change.
+   * Also false when the alert has been deleted.
    */
   saveEvaluation(alert: Alert, expectedUpdatedAt: number): Promise<boolean>;
   /** Reads never return soft-deleted alerts. */
