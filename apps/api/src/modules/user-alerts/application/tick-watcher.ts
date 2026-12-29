@@ -9,7 +9,7 @@ import type { Readers } from './readers';
 import { advance, type Moved } from './tick-bar';
 import { TickLeases, type Lease } from './tick-leases';
 
-export interface TickWatcherEnv { clock: () => number; warn: (message: string) => void }
+interface TickWatcherEnv { clock: () => number; warn: (message: string) => void }
 
 /** A forming bar must not decide a bar-close alert, so those stay with the minute job. */
 const tickable = (a: Alert): boolean => a.state === 'active' && a.frequency !== 'once-per-bar-close' && isTickCondition(a.condition);

@@ -5,8 +5,8 @@ import { describeCondition } from '../domain/describe';
 import { EXPIRY_MS, isTickCondition, MAX_ACTIVE_PER_USER } from '../domain/limits';
 import type { AlertChange, AlertChanges, AlertStore, FireStore, TickPaths } from './ports';
 
-export interface UserAlertsEnv { clock: () => number; id: () => string; warn: (message: string) => void }
-export type AlertChangeListener = (change: AlertChange) => void | Promise<void>;
+interface UserAlertsEnv { clock: () => number; id: () => string; warn: (message: string) => void }
+type AlertChangeListener = (change: AlertChange) => void | Promise<void>;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 const isExpired = (alert: Alert, now: number): boolean => alert.state === 'expired' || now >= alert.expiresAt;

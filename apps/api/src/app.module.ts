@@ -12,6 +12,7 @@ import { MarketDataApiModule } from './modules/market-data/market-data.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { LiveModule } from './modules/live/live.module';
 import { AlertsModule } from './modules/alerts/alerts.module';
+import { UserAlertsModule } from './modules/user-alerts/user-alerts.module';
 import { AgentModule } from './modules/agent/agent.module';
 import { NotifyModule } from './shared/notify';
 import { AdminOpsModule } from './modules/admin-ops/admin-ops.module';
@@ -35,7 +36,7 @@ export class AppModule {
       module: AppModule,
       providers: [GlobalExceptionFilter],
       imports: [AppConfigModule.forRoot(config), ObservabilityModule, HealthModule, DatabaseModule, RedisModule, SourcesModule, JobSchedulerModule, KiteModule,
-        InstrumentsApiModule, MarketDataApiModule, AuthModule, AdminOpsModule, LiveModule, NotifyModule, AlertsModule, IndicatorsModule, PaperTradingModule, NewsModule, NotificationsModule, WatchlistsModule, CalendarModule, PineScriptsModule, StrategiesModule, FundamentalsModule, UniversesModule, ScreenerModule, AgentModule],
+        InstrumentsApiModule, MarketDataApiModule, AuthModule, AdminOpsModule, LiveModule, NotifyModule, AlertsModule, UserAlertsModule, IndicatorsModule, PaperTradingModule, NewsModule, NotificationsModule, WatchlistsModule, CalendarModule, PineScriptsModule, StrategiesModule, FundamentalsModule, UniversesModule, ScreenerModule, AgentModule],
     };
   }
 }

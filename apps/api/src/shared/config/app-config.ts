@@ -62,6 +62,10 @@ export const AppConfigSchema = z.object({
   ASSISTANT_AUTONOMY: z.enum(['on', 'off']).default('on'),
   AGENT_WATCH_DAILY_RUNS: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(0).max(1000)).default(40),
   AGENT_DAILY_TURNS: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(10_000)).default(200),
+  // User alerts: symbols per user checked on every live update; past these limits a minute run or the event loop logs a warning.
+  ALERT_TICK_SYMBOLS_PER_USER: z.preprocess(value => (value === '' ? undefined : value), z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100)).default(10)),
+  ALERT_RUN_WARN_MS: z.preprocess(value => (value === '' ? undefined : value), z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1)).default(20_000)),
+  ALERT_LAG_WARN_MS: z.preprocess(value => (value === '' ? undefined : value), z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1)).default(100)),
   // News: public RSS feeds need no key; NEWS_API_KEY adds newsapi.org global macro headlines.
   NEWS_API_KEY: unsetIfBlank(secret),
   NEWSDATA_API_KEY: unsetIfBlank(secret),

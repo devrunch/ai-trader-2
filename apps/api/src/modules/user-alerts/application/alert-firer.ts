@@ -4,7 +4,7 @@ import type { Notifications } from '../../notifications/application/index';
 import type { Alert } from '../domain/alert';
 import type { AlertPushPort, FireSink, FireStore } from './ports';
 
-export interface AlertFirerEnv { id: () => string; clock: () => number; warn: (message: string) => void }
+interface AlertFirerEnv { id: () => string; clock: () => number; warn: (message: string) => void }
 
 /**
  * Delivers one fire. Throws only when the fire row could not be recorded, so the evaluator's retry
