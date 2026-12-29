@@ -69,6 +69,21 @@ it('pauses selected alerts in bulk', async () => {
   await waitFor(() => { expect(posted).toEqual([{ path: '/api/v1/alerts/bulk', body: { ids: [id(1), id(2)], action: 'pause' } }]); });
 });
 
+it('asks before deleting selected alerts', async () => {
+  show();
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'select first active' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'select second active' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+  const ask = within(screen.getByRole('alertdialog', { name: 'Delete 2 alerts?' }));
+  expect(ask.getByText('Delete 2 alerts?')).toBeDefined();
+  fireEvent.click(ask.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(posted).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete selected' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => { expect(posted).toEqual([{ path: '/api/v1/alerts/bulk', body: { ids: [id(1), id(2)], action: 'delete' } }]); });
+});
+
 it('shows the log with IST times', async () => {
   show();
   const log = within(await screen.findByRole('region', { name: 'Log' }));

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ALERT_STATES } from '@aitrader/contracts';
 import { ApiError } from '../../shared/api';
 import { Button } from '../../shared/ui/button';
@@ -6,6 +7,25 @@ import { Choice, TextInput } from './fields';
 import { KIND_OPTIONS, STATE_LABELS } from './labels';
 import { LoadError, LoadingRows } from './query-states';
 import { useAlertList, type AlertListState } from './use-alert-list';
+
+function SelectionActions({ list }: { list: AlertListState }) {
+  // The selection the question was asked about; any change to it withdraws the question.
+  const [asked, setAsked] = useState('');
+  const picked = list.selected.join();
+  const question = `Delete ${String(list.selected.length)} alerts?`;
+  const button = (label: string, run: () => void) =>
+    <Button key={label} size="xs" variant="outline" disabled={list.action.isPending} onClick={run}>{label}</Button>;
+  if (asked === picked) return <div role="alertdialog" aria-label={question} className="flex basis-full flex-wrap items-center gap-1">
+    <span>{question}</span>
+    {button('Delete', () => { list.bulk(list.selected, 'delete'); })}
+    {button('Cancel', () => { setAsked(''); })}
+  </div>;
+  return <div className="flex basis-full flex-wrap gap-1">
+    {button('Pause selected', () => { list.bulk(list.selected, 'pause'); })}
+    {button('Resume selected', () => { list.bulk(list.selected, 'resume'); })}
+    {button('Delete selected', () => { setAsked(picked); })}
+  </div>;
+}
 
 function Toolbar({ list }: { list: AlertListState }) {
   const counts = list.query.data?.counts;
@@ -18,10 +38,7 @@ function Toolbar({ list }: { list: AlertListState }) {
     <TextInput label="search…" type="search" className="w-32 flex-1" placeholder="search…" value={list.search} onChange={list.setSearch} />
     <Choice label="Type" value={list.type} options={[['all', 'All'] as const, ...KIND_OPTIONS]} onChange={list.setType} />
     <Button size="xs" variant="outline" disabled={list.action.isPending || !list.shown.some(a => a.state === 'active')} onClick={list.pauseAll}>Pause all</Button>
-    {list.selected.length > 0 && <div className="flex basis-full flex-wrap gap-1">
-      {([['pause', 'Pause selected'], ['resume', 'Resume selected'], ['delete', 'Delete selected']] as const).map(([verb, label]) =>
-        <Button key={verb} size="xs" variant="outline" disabled={list.action.isPending} onClick={() => { list.bulk(list.selected, verb); }}>{label}</Button>)}
-    </div>}
+    {list.selected.length > 0 && <SelectionActions list={list} />}
   </div>;
 }
 
