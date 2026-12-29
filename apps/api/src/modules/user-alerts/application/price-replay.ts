@@ -1,7 +1,7 @@
 import type { Alert } from '../domain/alert';
 import { evaluate, type Observation } from '../domain/evaluate';
 import { replayed, type Fired, type Outcome, type RunContext } from './outcome';
-import type { MinuteBar } from './readers';
+import type { MinuteBar, Readers } from './readers';
 
 const MINUTE_MS = 60_000;
 /** Longer than the slowest feed's delay, so only a real gap counts. */
@@ -11,11 +11,16 @@ const minuteOf = (at: number): number => Math.floor(at / MINUTE_MS) * MINUTE_MS;
 /** `lastCheckedAt` is the data cursor here: it moves only past minutes that were read. */
 const since = (alert: Alert): number => minuteOf(alert.lastCheckedAt ?? alert.createdAt);
 
-function observation(ctx: RunContext, alert: Alert, bar: MinuteBar): Observation {
-  const { condition, eval: memory } = alert;
+/** The open time of the alert's own interval bar holding `at`; `at` itself for an alert without one. */
+export function alertBarTime(minutes: Pick<Readers['minutes'], 'barTime'>, condition: Alert['condition'], at: number): number {
   const interval = 'interval' in condition ? condition.interval : undefined;
   const symbol = 'symbol' in condition ? condition.symbol : '';
-  const barTime = (interval && ctx.readers.minutes.barTime(symbol, interval, bar.time)) ?? bar.time;
+  return (interval && minutes.barTime(symbol, interval, at)) ?? at;
+}
+
+function observation(ctx: RunContext, alert: Alert, bar: MinuteBar): Observation {
+  const { eval: memory } = alert;
+  const barTime = alertBarTime(ctx.readers.minutes, alert.condition, bar.time);
   return { kind: 'price', prev: memory.lastValue ?? bar.open, high: bar.high, low: bar.low, close: bar.close, barTime, closed: true,
     fireKey: `m:${String(bar.time)}:${memory.side ?? 'none'}` };
 }

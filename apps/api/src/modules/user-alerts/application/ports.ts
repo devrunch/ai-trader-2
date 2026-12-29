@@ -53,6 +53,20 @@ export interface TickPaths {
   lastUpdateAt(alertId: string): number | null;
 }
 
+export interface LiveBarUpdate {
+  seq: number;
+  kind: 'forming' | 'closed';
+  bar: { time: number; high: number; low: number; close: number };
+}
+
+export interface LivePriceFeed {
+  /**
+   * Null when the symbol is unknown or the lease is refused, which may pass; rejects when the symbol lookup fails.
+   * `onGap` means updates may have been missed. Resolves to the lease's release.
+   */
+  watch(symbol: string, listener: (update: LiveBarUpdate) => void, onGap: () => void): Promise<(() => Promise<void>) | null>;
+}
+
 export interface FireSink {
   /** False when this fire key was already delivered; throws only when nothing was recorded. */
   fire(alert: Alert, fire: { key: string; value: number | null; barTime: number | null; text: string }, opts: { caughtUp: boolean }): Promise<boolean>;
