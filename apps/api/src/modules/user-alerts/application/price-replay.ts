@@ -16,7 +16,9 @@ const minuteOf = (at: number): number => Math.floor(at / MINUTE_MS) * MINUTE_MS;
 function since(ctx: RunContext, alert: Alert): number {
   const judged = Math.max(alert.lastCheckedAt ?? 0, ctx.tick.judgedThrough(alert.id) ?? 0);
   // A delayed bar judged after the alert was made opened before it, so `createdAt` only bounds an alert never judged.
-  return judged === 0 ? minuteOf(alert.createdAt) : Math.ceil(judged / MINUTE_MS) * MINUTE_MS;
+  if (judged !== 0) return Math.ceil(judged / MINUTE_MS) * MINUTE_MS;
+  // An armed alert already covers the minute it was made in, whose range may predate it.
+  return alert.eval.side ? Math.ceil(alert.createdAt / MINUTE_MS) * MINUTE_MS : minuteOf(alert.createdAt);
 }
 
 /** The open time of the alert's own interval bar holding `at`; `at` itself for an alert without one. */

@@ -6,7 +6,8 @@ import type { Readers } from './readers';
 export type Fired = NonNullable<ReturnType<typeof evaluate>['fire']>;
 
 /** One alert's result of a run; `after === before` means there is nothing to save. */
-export interface Outcome { before: Alert; after: Alert; fires: Fired[]; caughtUp: boolean; publish: boolean }
+export interface Outcome { before: Alert; after: Alert; fires: Fired[]; caughtUp: boolean; publish: boolean;
+  /** The stored minutes since the alert's cursor were read. */ replay?: boolean }
 
 export interface RunContext {
   readers: Readers;
@@ -27,7 +28,7 @@ export function observed(ctx: RunContext, alert: Alert, obs: Observation): Outco
   return outcome(ctx, alert, { ...next, lastCheckedAt: ctx.now }, fire ? [fire] : []);
 }
 
-export const replayed = (ctx: RunContext, before: Alert, after: Alert, fires: Fired[]): Outcome => outcome(ctx, before, after, fires);
+export const replayed = (ctx: RunContext, before: Alert, after: Alert, fires: Fired[]): Outcome => ({ ...outcome(ctx, before, after, fires), replay: true });
 
 export const unread = (ctx: RunContext, alerts: Alert[]): Outcome[] =>
   alerts.map(a => outcome(ctx, a, a.waiting ? a : { ...a, waiting: true }, []));

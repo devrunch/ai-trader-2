@@ -14,6 +14,8 @@ export interface LeaseHooks {
   /** Settles when the changes requested so far have landed. */
   gate: () => Promise<void>;
   update: (symbol: string, lease: Lease, update: LiveBarUpdate) => Promise<void>;
+  /** Updates for the symbol may have been missed. */
+  gap: (symbol: string) => void;
   warn: (message: string) => void;
 }
 
@@ -42,8 +44,11 @@ export class TickLeases {
     const lease: Lease = { release: null, last: null, at: null, tail: Promise.resolve() };
     this.leases.set(symbol, lease);
     try {
-      // A gap needs no action: `at` stops moving, so the minute job takes over.
-      lease.release = await this.feed.watch(symbol, update => { this.enqueue(symbol, lease, update); }, () => undefined);
+      lease.release = await this.feed.watch(symbol, update => { this.enqueue(symbol, lease, update); }, () => {
+        // The bar before the gap is no measure of what traded since.
+        lease.last = null;
+        this.hooks.gap(symbol);
+      });
     } catch (error) {
       this.hooks.warn(`alerts: ${symbol} could not be watched: ${messageOf(error)}`);
     }

@@ -3,7 +3,8 @@ import { ConflictError, messageOf, NotFoundError, ValidationError } from '../../
 import type { Alert } from '../domain/alert';
 import { describeCondition } from '../domain/describe';
 import { EXPIRY_MS, isTickCondition, MAX_ACTIVE_PER_USER } from '../domain/limits';
-import type { AlertChange, AlertChanges, AlertStore, FireStore, TickPaths } from './ports';
+import { arm } from './arm';
+import type { AlertChange, AlertChanges, AlertStore, FireStore, PriceReader, TickPaths } from './ports';
 
 interface UserAlertsEnv {
   clock: () => number; id: () => string; warn: (message: string) => void;
@@ -14,9 +15,9 @@ type AlertChangeListener = (change: AlertChange) => void | Promise<void>;
 const iso = (ms: number): string => new Date(ms).toISOString();
 const isExpired = (alert: Alert, now: number): boolean => alert.state === 'expired' || now >= alert.expiresAt;
 
-/** Judged afresh from the current side; `lastCheckedAt` keeps the catch-up replay out of the time it was off. */
+/** Judged afresh, keeping only the reported ids; `lastCheckedAt` keeps the catch-up replay out of the time it was off. */
 const rearmed = (alert: Alert, now: number): Alert => ({
-  ...alert, state: 'active', eval: {}, waiting: false, lastError: null, lastCheckedAt: now, updatedAt: now,
+  ...alert, state: 'active', eval: alert.eval.seen ? { seen: alert.eval.seen } : {}, waiting: false, lastError: null, lastCheckedAt: now, updatedAt: now,
 });
 
 /** The alert after a pause or resume, or null when the action does not apply to it. */
@@ -35,6 +36,7 @@ export class UserAlerts {
     private readonly fireLog: FireStore,
     private readonly changes: AlertChanges,
     private readonly tickPaths: TickPaths,
+    private readonly prices: PriceReader,
     private readonly env: UserAlertsEnv,
   ) {}
 
@@ -65,10 +67,10 @@ export class UserAlerts {
       if (state === 'active' && current.state !== 'active') await this.ensureRoom(userId, 1);
       const now = this.env.clock();
       const { condition, frequency, expiry, note, channels } = input;
-      const alert: Alert = {
+      const alert = await this.armed({
         ...rearmed(current, now), state, condition, frequency, expiry, note: note || null, channels, expiresAt: now + EXPIRY_MS[expiry],
-      };
-      await this.store.saveUser(alert);
+      });
+      await this.store.saveUser(alert, true);
       return alert;
     });
     await this.announce({ userId, alertId: id });
@@ -85,8 +87,9 @@ export class UserAlerts {
       const next = switched(current, state, now);
       if (!next) return { alert: current, changed: false };
       if (state === 'active') await this.ensureRoom(userId, 1);
-      await this.store.saveUser(next);
-      return { alert: next, changed: true };
+      const alert = state === 'active' ? await this.armed(next) : next;
+      await this.store.saveUser(alert, state === 'active');
+      return { alert, changed: true };
     });
     if (changed) await this.announce({ userId, alertId: id });
     return this.toDto(alert);
@@ -109,7 +112,8 @@ export class UserAlerts {
         .filter(a => body.ids.includes(a.id))
         .flatMap(a => switched(a, state, now) ?? []);
       if (state === 'active') await this.ensureRoom(userId, next.length);
-      for (const alert of next) await this.store.saveUser(alert);
+      const resumed = state === 'active';
+      for (const alert of resumed ? await arm(next, this.prices, this.env.warn) : next) await this.store.saveUser(alert, resumed);
       return next;
     });
     for (const alert of changed) await this.announce({ userId, alertId: alert.id });
@@ -153,7 +157,13 @@ export class UserAlerts {
     return run;
   }
 
-  private async add(alert: Alert): Promise<UserAlert> {
+  private async armed(alert: Alert): Promise<Alert> {
+    const [armed = alert] = await arm([alert], this.prices, this.env.warn);
+    return armed;
+  }
+
+  private async add(draft: Alert): Promise<UserAlert> {
+    const alert = await this.armed(draft);
     await this.serialised(alert.userId, async () => {
       await this.ensureRoom(alert.userId, 1);
       await this.store.insert(alert);

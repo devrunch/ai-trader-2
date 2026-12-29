@@ -102,7 +102,7 @@ describe('marketReaders minutes', () => {
     sources.resolve.execute.mockRejectedValueOnce(new NotFoundError('Unknown instrument'));
     const moves = await readers.minutes.changePct(['NSE:GONE', 'NSE:A'], 15, NOW, signal);
     expect([...moves]).toEqual([['NSE:A', 2]]);
-    expect(sources.minutes.changePct).toHaveBeenCalledWith(['NSE:A'], 15, NOW);
+    expect(sources.minutes.changePct).toHaveBeenCalledWith(['NSE:A'], 15, NOW, { fromNewest: true });
   });
 
   it('knows whether a symbol\'s market is open', () => {
@@ -112,5 +112,14 @@ describe('marketReaders minutes', () => {
 
   it('places a time on its interval bar', () => {
     expect(setup().readers.minutes.barTime('NSE:A', '15', NOW)).toBe(CURRENT);
+  });
+});
+
+describe('marketReaders prices', () => {
+  it('gives the newest price, or null for a symbol without one', async () => {
+    const { sources, readers } = setup();
+    expect(await readers.prices.last('NSE:A')).toBe(98);
+    sources.quote.execute.mockRejectedValueOnce(new NotFoundError('No price yet'));
+    expect(await readers.prices.last('NSE:A')).toBeNull();
   });
 });

@@ -5,9 +5,9 @@ export interface AlertStore {
   insert(alert: Alert): Promise<void>;
   /**
    * Writes only what a user change owns: condition, frequency, expiry, note, channels, state, expiresAt, lastCheckedAt and updatedAt.
-   * An empty `eval` is a re-arm: it also resets eval, waiting and lastError. Fire history is never written.
+   * A re-arm also writes `eval` and resets waiting and lastError. Fire history is never written.
    */
-  saveUser(alert: Alert): Promise<void>;
+  saveUser(alert: Alert, rearm: boolean): Promise<void>;
   /**
    * Writes only what a check owns: eval, waiting, lastError, fireCount, lastFiredAt, lastCheckedAt, and state when it becomes fired or expired.
    * Writes nothing and returns false unless the stored updatedAt is `expectedUpdatedAt`, so a check cannot undo a later user change.
@@ -47,7 +47,17 @@ export interface AlertPushPort {
   push(userId: string, payload: AlertPush): Promise<void>;
 }
 
+export interface PriceReader {
+  /** The newest price of the symbol; null when it has none. */
+  last(symbol: string): Promise<number | null>;
+}
+
 export interface TickPaths {
+  /**
+   * The minute job replayed the alert from its stored cursor, in a run that started at `readAt`. Until then an alert loaded at start,
+   * or hit by a feed gap, is not judged live.
+   */
+  replayDone(userId: string, alertId: string, readAt: number): Promise<void>;
   pathOf(alertId: string): 'tick' | 'minute';
   /** When the last live update for the alert was processed, by the wall clock: whether the live path is still fed. In memory only. */
   lastUpdateAt(alertId: string): number | null;

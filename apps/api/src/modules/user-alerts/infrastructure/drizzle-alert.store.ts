@@ -41,10 +41,10 @@ export class DrizzleAlertStore implements AlertStore {
     }), DB_TIMEOUT_MS);
   }
 
-  async saveUser(a: Alert): Promise<void> {
-    const rearm = Object.keys(a.eval).length === 0 ? { eval: {}, waiting: false, lastError: null } : {};
+  async saveUser(a: Alert, rearm: boolean): Promise<void> {
+    const memory = rearm ? { eval: a.eval, waiting: false, lastError: null } : {};
     await withTimeout(() => this.db.update(userAlerts).set({
-      condition: a.condition, frequency: a.frequency, expiry: a.expiry, note: a.note, channels: a.channels, state: a.state, ...rearm,
+      condition: a.condition, frequency: a.frequency, expiry: a.expiry, note: a.note, channels: a.channels, state: a.state, ...memory,
       expiresAt: iso(a.expiresAt), lastCheckedAt: isoOrNull(a.lastCheckedAt), updatedAt: iso(a.updatedAt),
     }).where(live(eq(userAlerts.id, a.id), eq(userAlerts.userId, a.userId))), DB_TIMEOUT_MS);
   }

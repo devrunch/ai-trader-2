@@ -97,7 +97,7 @@ describe('user alert stores', () => {
   it('saveEvaluation returns false after a user change or delete', async () => {
     const alert = alertOf(alice);
     await store.insert(alert);
-    await store.saveUser({ ...alert, state: 'paused', updatedAt: T + 10 });
+    await store.saveUser({ ...alert, state: 'paused', updatedAt: T + 10 }, false);
     expect(await store.saveEvaluation({ ...alert, state: 'fired', fireCount: 1 }, T)).toBe(false);
     expect(await store.get(alice, alert.id)).toMatchObject({ state: 'paused', fireCount: 0 });
     await store.softDelete(alice, [alert.id]);
@@ -105,12 +105,12 @@ describe('user alert stores', () => {
     expect(await store.saveEvaluation({ ...alert, fireCount: 1 }, T + 10)).toBe(false);
   });
 
-  it('saveUser clears waiting and last error on re-arm', async () => {
+  it('saveUser writes the new memory and clears waiting and last error on re-arm', async () => {
     const alert = alertOf(alice, { eval: { side: 'below' }, waiting: true, lastError: 'no data', fireCount: 3, lastFiredAt: T });
     await store.insert(alert);
-    await store.saveUser({ ...alert, state: 'paused', fireCount: 0, lastFiredAt: null, updatedAt: T + 1 });
+    await store.saveUser({ ...alert, state: 'paused', fireCount: 0, lastFiredAt: null, updatedAt: T + 1 }, false);
     expect(await store.get(alice, alert.id)).toMatchObject({ waiting: true, lastError: 'no data', fireCount: 3, lastFiredAt: T, eval: { side: 'below' } });
-    await store.saveUser({ ...alert, note: 'again', eval: {}, lastCheckedAt: T + 2, updatedAt: T + 2 });
-    expect(await store.get(alice, alert.id)).toMatchObject({ note: 'again', eval: {}, waiting: false, lastError: null, fireCount: 3, lastCheckedAt: T + 2, updatedAt: T + 2 });
+    await store.saveUser({ ...alert, note: 'again', eval: { side: 'above', lastValue: 1401 }, lastCheckedAt: T + 2, updatedAt: T + 2 }, true);
+    expect(await store.get(alice, alert.id)).toMatchObject({ note: 'again', eval: { side: 'above', lastValue: 1401 }, waiting: false, lastError: null, fireCount: 3, lastCheckedAt: T + 2, updatedAt: T + 2 });
   });
 });

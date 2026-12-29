@@ -1,4 +1,5 @@
 import type { Bar, EconomicEvent, IndicatorInputValues, Interval, NewsItemFull } from '@aitrader/contracts';
+import type { PriceReader } from './ports';
 
 export interface Series { times: number[]; plots: { id: string; values: (number | null)[] }[] }
 export interface MinuteBar { time: number; open: number; high: number; low: number; close: number }
@@ -26,4 +27,4 @@ interface FeedReader {
   events(signal: AbortSignal): Promise<EconomicEvent[]>;
 }
 
-export interface Readers { bars: BarsReader; series: SeriesReader; minutes: MinuteReader; feeds: FeedReader }
+export interface Readers { prices: PriceReader; bars: BarsReader; series: SeriesReader; minutes: MinuteReader; feeds: FeedReader }

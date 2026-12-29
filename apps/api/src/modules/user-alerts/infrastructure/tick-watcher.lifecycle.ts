@@ -11,10 +11,11 @@ export class TickWatcherLifecycle implements OnModuleInit, OnModuleDestroy {
     private readonly changes: Pick<RedisAlertChanges, 'subscribe'>, private readonly alerts: Pick<UserAlerts, 'onChange'>) {}
 
   onModuleInit(): void {
-    const changed = (change: AlertChange): void => { void this.attempt('change not applied', this.watcher.changed(change)); };
+    const changed = (change: AlertChange): Promise<void> => this.attempt('change not applied', this.watcher.changed(change));
     // Local changes arrive even with Redis down; a second delivery only re-reads the alert.
+    // Returned, so a delete or pause answers only once the updates in flight are done.
     this.alerts.onChange(changed);
-    this.changes.subscribe(changed);
+    this.changes.subscribe(change => { void changed(change); });
     // Not awaited: boot does not wait for the leases.
     void this.attempt('live watch not started', this.watcher.start());
   }

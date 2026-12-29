@@ -31,17 +31,22 @@ export class TickWatcher implements TickPaths {
   private readonly judged = new Map<string, number>();
   /** Fired or changed in memory but not yet stored. */
   private readonly unsaved = new Set<string>();
+  /** Alert id to when it began waiting for a replay; it is not judged live until then. */
+  private readonly pending = new Map<string, number>();
+  private loaded = false;
   private readonly leases: TickLeases;
   private mutations: Promise<void> = Promise.resolve();
   private stopped = false;
 
   constructor(private readonly store: Pick<AlertStore, 'active' | 'get' | 'saveEvaluation'>, feed: LivePriceFeed, private readonly firer: FireSink,
     private readonly minutes: Pick<Readers['minutes'], 'barTime'>, private readonly tickSymbolsPerUser: number, private readonly env: TickWatcherEnv) {
-    this.leases = new TickLeases(feed, { gate: () => this.mutations, update: (s, l, u) => this.update(s, l, u), warn: env.warn });
+    this.leases = new TickLeases(feed, { gate: () => this.mutations, update: (s, l, u) => this.update(s, l, u),
+      gap: s => { this.gapOn(s); }, warn: env.warn });
   }
 
   start(): Promise<void> {
     this.stopped = false;
+    this.loaded = false;
     return this.reload();
   }
 
@@ -52,6 +57,9 @@ export class TickWatcher implements TickPaths {
       const ids = new Set(rows.map(a => a.id));
       for (const id of this.held.keys()) if (!ids.has(id)) this.forget(id);
       for (const alert of rows) this.hold(alert);
+      // What traded while the process was down is only in the stored minutes; any replay covers it.
+      if (!this.loaded) for (const id of ids) this.pending.set(id, 0);
+      this.loaded = true;
       await this.sync();
     });
   }
@@ -60,6 +68,18 @@ export class TickWatcher implements TickPaths {
     return this.mutate(async () => {
       if (this.stopped) return;
       await this.refetch(userId, alertId);
+      await this.resync();
+    });
+  }
+
+  replayDone(userId: string, alertId: string, readAt: number): Promise<void> {
+    const since = this.pending.get(alertId);
+    // A replay read before a later gap does not cover it.
+    if (since === undefined || readAt < since) return Promise.resolve();
+    return this.mutate(async () => {
+      if (this.stopped) return;
+      await this.refetch(userId, alertId);
+      this.pending.delete(alertId);
       await this.resync();
     });
   }
@@ -74,7 +94,7 @@ export class TickWatcher implements TickPaths {
 
   lastUpdateAt(alertId: string): number | null {
     const symbol = this.ticked.get(alertId);
-    return symbol === undefined ? null : this.leases.lastAt(symbol);
+    return symbol === undefined || this.pending.has(alertId) ? null : this.leases.lastAt(symbol);
   }
 
   judgedThrough(alertId: string): number | null {
@@ -110,6 +130,12 @@ export class TickWatcher implements TickPaths {
     this.ticked.delete(id);
     this.judged.delete(id);
     this.unsaved.delete(id);
+    this.pending.delete(id);
+  }
+
+  private gapOn(symbol: string): void {
+    const now = this.env.clock();
+    for (const [id, alert] of this.held) if (symbolOf(alert) === symbol) this.pending.set(id, now);
   }
 
   private async refetch(userId: string, id: string): Promise<void> {
@@ -164,7 +190,7 @@ export class TickWatcher implements TickPaths {
     const { seen, moved } = advance(lease.last, update.bar);
     lease.last = seen;
     if (moved) for (const id of this.bySymbol.get(symbol) ?? []) {
-      if (this.ticked.get(id) === symbol) await this.check(id, moved, update);
+      if (this.ticked.get(id) === symbol && !this.pending.has(id)) await this.check(id, moved, update);
     }
     lease.at = this.env.clock();
   }

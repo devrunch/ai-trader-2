@@ -36,6 +36,12 @@ function range({ mode, low, high }: Condition<'price-range'>, memory: EvalMemory
   return { memory: { ...memory, side, lastValue: obs.close }, hit };
 }
 
+/** The memory of a level alert armed at `price`: it fires on leaving that side, never for already being past the level. */
+export function armedAt(condition: Condition<'price-cross' | 'price-range'>, price: number): EvalMemory {
+  const side = condition.kind === 'price-cross' ? sideOf(price, condition.level) : rangeSide(price, condition.low, condition.high, undefined);
+  return { side, lastValue: price };
+}
+
 export function checkPrice(alert: Alert, obs: Of<'price'>): Checked | null {
   // Once per bar close judges closes alone: a wick that closed back is not a signal.
   const seen = alert.frequency === 'once-per-bar-close' ? { ...obs, prev: obs.close, high: obs.close, low: obs.close } : obs;

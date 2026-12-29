@@ -63,9 +63,9 @@ const evaluation: Provider[] = [
   { provide: MinuteEvaluator, inject: [DrizzleAlertStore, READERS, AlertFirer, TickWatcher, RedisAlertChanges],
     useFactory: (store: DrizzleAlertStore, read: Readers, firer: AlertFirer, watcher: TickWatcher, changes: RedisAlertChanges) =>
       new MinuteEvaluator(store, read, firer, watcher, Date.now, { changes, warn }) },
-  { provide: UserAlerts, inject: [DrizzleAlertStore, DrizzleFireStore, RedisAlertChanges, TickWatcher, EvaluatorHeartbeat, APP_CONFIG],
-    useFactory: (store: DrizzleAlertStore, fires: DrizzleFireStore, changes: RedisAlertChanges, watcher: TickWatcher, heartbeat: EvaluatorHeartbeat, config: AppConfig) =>
-      new UserAlerts(store, fires, changes, watcher, { clock: Date.now, id: randomUUID, warn,
+  { provide: UserAlerts, inject: [DrizzleAlertStore, DrizzleFireStore, RedisAlertChanges, TickWatcher, READERS, EvaluatorHeartbeat, APP_CONFIG],
+    useFactory: (store: DrizzleAlertStore, fires: DrizzleFireStore, changes: RedisAlertChanges, watcher: TickWatcher, read: Readers, heartbeat: EvaluatorHeartbeat, config: AppConfig) =>
+      new UserAlerts(store, fires, changes, watcher, read.prices, { clock: Date.now, id: randomUUID, warn,
         tickSymbolsPerUser: config.ALERT_TICK_SYMBOLS_PER_USER, evaluatorStale: () => heartbeat.stale() }) },
 ];
 

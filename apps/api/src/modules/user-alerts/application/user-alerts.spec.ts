@@ -18,11 +18,11 @@ function setup() {
   const live = (userId: string): Alert[] => [...rows.values()].filter(a => !a.deleted && a.userId === userId).map(a => structuredClone(a));
   const store: AlertStore = {
     insert: a => { rows.set(a.id, structuredClone(a)); return Promise.resolve(); },
-    saveUser: a => {
+    saveUser: (a, rearm) => {
       const row = rows.get(a.id);
       if (!row) return Promise.resolve();
       const { condition, frequency, expiry, note, channels, state, expiresAt, lastCheckedAt, updatedAt } = a;
-      const reset = Object.keys(a.eval).length === 0 ? { eval: {}, waiting: false, lastError: null } : {};
+      const reset = rearm ? { eval: a.eval, waiting: false, lastError: null } : {};
       rows.set(a.id, structuredClone({ ...row, condition, frequency, expiry, note, channels, state, expiresAt, lastCheckedAt, updatedAt, ...reset }));
       return Promise.resolve();
     },
@@ -56,11 +56,13 @@ function setup() {
   const publish = vi.fn<(change: { userId: string; alertId: string }) => Promise<void>>(() => Promise.resolve());
   const warn = vi.fn<(message: string) => void>();
   const capped = new Set<string>();
-  const tick: TickPaths = { pathOf: () => 'tick', lastUpdateAt: () => null, judgedThrough: () => null, overCap: id => capped.has(id) };
+  const tick: TickPaths = { replayDone: () => Promise.resolve(), pathOf: () => 'tick', lastUpdateAt: () => null, judgedThrough: () => null, overCap: id => capped.has(id) };
   const evaluator = { stale: false };
   const clock = { now: NOW };
   let n = 0;
-  const alerts = new UserAlerts(store, fires, { publish }, tick, {
+  const price: { value: number | null } = { value: null };
+  const last = vi.fn<(symbol: string) => Promise<number | null>>(() => Promise.resolve(price.value));
+  const alerts = new UserAlerts(store, fires, { publish }, tick, { last }, {
     clock: () => clock.now,
     id: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
     warn, tickSymbolsPerUser: 3, evaluatorStale: () => evaluator.stale,
@@ -71,7 +73,7 @@ function setup() {
     rows.set(id, { ...row, ...over });
   };
   const row = (id: string): Alert | undefined => rows.get(id);
-  return { alerts, store, publish, warn, clock, patch, row, fireRows, tick, capped, evaluator };
+  return { alerts, store, publish, warn, clock, patch, row, fireRows, tick, capped, evaluator, price, last };
 }
 
 const fill = async (alerts: UserAlerts, count: number): Promise<string[]> => {
@@ -346,5 +348,76 @@ describe('changes', () => {
     await expect(alerts.create('u1', priceInput())).resolves.toMatchObject({ state: 'active' });
     expect(warn.mock.calls.map(([m]) => m)).toEqual([expect.stringContaining('redis down'), expect.stringContaining('watcher broke')]);
     expect(after).toHaveBeenCalledOnce();
+  });
+});
+
+describe('arming from the last price', () => {
+  const range = { kind: 'price-range', symbol: 'NSE:TCS', mode: 'enters', low: 90, high: 110 };
+
+  it('arms a new price alert on the side the price is on, so a later gap through the level fires', async () => {
+    const { alerts, row, price, last } = setup();
+    price.value = 99;
+    const { id } = await alerts.create('u1', priceInput());
+    expect(last).toHaveBeenCalledWith('NSE:TCS');
+    expect(row(id)?.eval).toEqual({ side: 'below', lastValue: 99 });
+  });
+
+  it('arms an alert made past its level above it, so it does not fire at once', async () => {
+    const { alerts, row, price } = setup();
+    price.value = 101;
+    const { id } = await alerts.create('u1', priceInput());
+    expect(row(id)?.eval).toEqual({ side: 'above', lastValue: 101 });
+  });
+
+  it('arms a range alert inside or outside its bounds', async () => {
+    const { alerts, row, price } = setup();
+    price.value = 120;
+    const { id } = await alerts.create('u1', priceInput({ condition: range }));
+    expect(row(id)?.eval).toEqual({ side: 'outside', lastValue: 120 });
+  });
+
+  it('arms again from the last price on edit, resume, bulk resume and copy', async () => {
+    const { alerts, row, price } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    price.value = 99;
+    await alerts.update('u1', id, priceInput());
+    expect(row(id)?.eval).toEqual({ side: 'below', lastValue: 99 });
+    await alerts.setState('u1', id, 'paused');
+    price.value = 102;
+    await alerts.setState('u1', id, 'active');
+    expect(row(id)?.eval).toEqual({ side: 'above', lastValue: 102 });
+    await alerts.bulk('u1', { action: 'pause', ids: [id] });
+    price.value = 98;
+    await alerts.bulk('u1', { action: 'resume', ids: [id] });
+    expect(row(id)?.eval).toEqual({ side: 'below', lastValue: 98 });
+    const copy = await alerts.copy('u1', id);
+    expect(row(copy.id)?.eval).toEqual({ side: 'below', lastValue: 98 });
+  });
+
+  it('arms on the first observation when there is no price or the read fails', async () => {
+    const { alerts, row, last, warn } = setup();
+    const first = await alerts.create('u1', priceInput());
+    expect(row(first.id)?.eval).toEqual({});
+    last.mockRejectedValueOnce(new Error('vendor down'));
+    const second = await alerts.create('u1', priceInput());
+    expect(row(second.id)?.eval).toEqual({});
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('vendor down'));
+  });
+
+  it('leaves a bar-close level to arm on a closed bar', async () => {
+    const { alerts, row, price, last } = setup();
+    price.value = 101;
+    const { id } = await alerts.create('u1', priceInput({ condition: { kind: 'price-cross', symbol: 'NSE:TCS', direction: 'up', level: 100, interval: '15' }, frequency: 'once-per-bar-close' }));
+    expect(row(id)?.eval).toEqual({});
+    expect(last).not.toHaveBeenCalled();
+  });
+
+  it('keeps the reported ids when a news alert is edited', async () => {
+    const { alerts, row, patch } = setup();
+    const input = priceInput({ condition: { kind: 'news', symbols: ['NSE:TCS'] }, frequency: 'every-time' });
+    const { id } = await alerts.create('u1', input);
+    patch(id, { eval: { seen: ['h1'] } });
+    await alerts.update('u1', id, input);
+    expect(row(id)?.eval).toEqual({ seen: ['h1'] });
   });
 });

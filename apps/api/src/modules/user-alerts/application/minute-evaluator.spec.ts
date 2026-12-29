@@ -24,10 +24,14 @@ const bars = (n: number): Bar[] => Array.from({ length: n }, (_, i) => bar((i + 
 const series = (values: (number | null)[], id = 'rsi'): Series => ({ times: values.map((_, i) => (i + 1) * 1000), plots: [{ id, values }] });
 const minuteBar = (time: number, open: number, close: number, high = Math.max(open, close), low = Math.min(open, close)): MinuteBar => ({ time, open, high, low, close });
 
-function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?: number | null; judgedThrough?: number; saved?: boolean } = {}) {
+function setup(alerts: Alert[], opts: { current?: Partial<Alert> | null; path?: 'tick' | 'minute'; lastUpdateAt?: number | null; judgedThrough?: number; saved?: boolean } = {}) {
   const saved: Alert[] = [];
   const rows = [...alerts];
-  const store: Pick<AlertStore, 'active' | 'saveEvaluation'> = {
+  const store: Pick<AlertStore, 'active' | 'get' | 'saveEvaluation'> = {
+    get: (_user, id) => {
+      const row = rows.find(r => r.id === id);
+      return Promise.resolve(opts.current === null || !row ? null : { ...row, ...opts.current });
+    },
     active: () => Promise.resolve([...rows]),
     saveEvaluation: vi.fn((a: Alert) => {
       saved.push(a);
@@ -37,9 +41,11 @@ function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?:
     }),
   };
   const fire = vi.fn<FireSink['fire']>(() => Promise.resolve(true));
-  const tick: TickPaths = { pathOf: () => opts.path ?? 'minute', lastUpdateAt: () => opts.lastUpdateAt ?? null,
+  const replayDone = vi.fn<TickPaths['replayDone']>(() => Promise.resolve());
+  const tick: TickPaths = { replayDone, pathOf: () => opts.path ?? 'minute', lastUpdateAt: () => opts.lastUpdateAt ?? null,
     judgedThrough: () => opts.judgedThrough ?? null, overCap: () => false };
   const readers = {
+    prices: { last: () => Promise.resolve(null) },
     bars: { bars: vi.fn<Readers['bars']['bars']>(() => Promise.resolve({ bars: bars(2), forming: null })) },
     series: { onBars: vi.fn<Readers['series']['onBars']>(() => Promise.resolve(series([50, 75]))) },
     minutes: {
@@ -58,7 +64,7 @@ function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?:
   const evaluator = new MinuteEvaluator(store, readers, { fire }, tick, () => NOW, { changes: { publish }, warn });
   const run = () => evaluator.run(new AbortController().signal);
   const last = (id: string) => saved.findLast(a => a.id === id);
-  return { run, readers, fire, publish, warn, saved, last, store };
+  return { run, replayDone, readers, fire, publish, warn, saved, last, store };
 }
 
 describe('MinuteEvaluator indicator alerts', () => {
@@ -251,6 +257,55 @@ describe('MinuteEvaluator price alerts', () => {
   });
 });
 
+describe('MinuteEvaluator replays', () => {
+  const fresh = (over: Partial<Alert> = {}) => alert('a', level, { lastCheckedAt: null, createdAt: minute(3) + 30_000, eval: { side: 'below', lastValue: 99 }, ...over });
+  const gap = new Map([['NSE:A', [minuteBar(minute(2), 102, 103)]]]);
+
+  it('fires an alert armed at creation on the first minute past its level', async () => {
+    const h = setup([fresh()]);
+    h.readers.minutes.window.mockResolvedValue(gap);
+    await h.run();
+    expect(h.fire).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not replay the creation minute of an armed alert, whose range may predate it', async () => {
+    const down: AlertCondition = { kind: 'price-cross', symbol: 'NSE:A', direction: 'down', level: 100 };
+    const h = setup([{ ...fresh({ eval: { side: 'above', lastValue: 101 } }), condition: down }]);
+    h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(3), 99, 101)]]]));
+    await h.run();
+    expect(h.fire).not.toHaveBeenCalled();
+  });
+
+  it('tells the live path which alerts it replayed, with or without a new minute', async () => {
+    const h = setup([fresh(), alert('b', level)]);
+    h.readers.minutes.window.mockResolvedValue(gap);
+    await h.run();
+    expect(h.replayDone.mock.calls).toEqual([['u1', 'a', NOW], ['u1', 'b', NOW]]);
+    h.replayDone.mockClear();
+    h.readers.minutes.window.mockResolvedValue(new Map());
+    await h.run();
+    expect(h.replayDone).toHaveBeenCalledWith('u1', 'b', NOW);
+  });
+
+  it('does not count a replay whose read or delivery failed', async () => {
+    const h = setup([fresh()]);
+    h.readers.minutes.window.mockRejectedValueOnce(new Error('down'));
+    await h.run();
+    h.readers.minutes.window.mockResolvedValue(gap);
+    h.fire.mockRejectedValueOnce(new Error('sink down'));
+    await h.run();
+    expect(h.replayDone).not.toHaveBeenCalled();
+  });
+
+  it.each([['paused or edited', { updatedAt: NOW }], ['deleted', null]] as const)('does not deliver a fire for an alert %s during the run', async (_name, current) => {
+    const h = setup([fresh()], { current });
+    h.readers.minutes.window.mockResolvedValue(gap);
+    await h.run();
+    expect(h.fire).not.toHaveBeenCalled();
+    expect(h.saved).toEqual([]);
+  });
+});
+
 describe('MinuteEvaluator delivery', () => {
   const crossing = () => alert('a', rsi('NSE:A', 70), { frequency: 'every-time', eval: { side: 'below' } });
 
@@ -328,7 +383,7 @@ describe('MinuteEvaluator other alerts', () => {
     const h = setup([alert('a', rsi('NSE:A', 70))]);
     const controller = new AbortController();
     h.readers.bars.bars.mockImplementation(() => { controller.abort(); return Promise.reject(new Error('aborted')); });
-    await expect(new MinuteEvaluator(h.store, h.readers, { fire: h.fire }, { pathOf: () => 'minute', lastUpdateAt: () => null, judgedThrough: () => null, overCap: () => false }, () => NOW,
+    await expect(new MinuteEvaluator(h.store, h.readers, { fire: h.fire }, { replayDone: () => Promise.resolve(), pathOf: () => 'minute', lastUpdateAt: () => null, judgedThrough: () => null, overCap: () => false }, () => NOW,
       { changes: { publish: h.publish }, warn: h.warn }).run(controller.signal)).rejects.toThrow();
     expect(h.saved).toEqual([]);
   });

@@ -22,6 +22,8 @@ export interface MarketSources {
 }
 
 const READ_TIMEOUT_MS = 25_000;
+/** A user's save waits on this read. */
+const PRICE_TIMEOUT_MS = 5_000;
 
 const bounded = <T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> => withTimeout(work, READ_TIMEOUT_MS, signal);
 
@@ -98,15 +100,29 @@ async function underSymbols<T>(s: MarketSources, symbols: string[], signal: Abor
 function minuteReader(s: MarketSources): Readers['minutes'] {
   return {
     window: (symbols, from, to, signal) => underSymbols(s, symbols, signal, ids => s.minutes.window(ids, from, to)),
-    changePct: (symbols, minutes, now, signal) => underSymbols(s, symbols, signal, ids => s.minutes.changePct(ids, minutes, now)),
+    changePct: (symbols, minutes, now, signal) => underSymbols(s, symbols, signal, ids => s.minutes.changePct(ids, minutes, now, { fromNewest: true })),
     barTime: (symbol, interval, at) => barTime(s, symbol, interval, at),
     marketOpen: (symbol, at) => isMarketOpen(symbol.slice(0, symbol.indexOf(':')), at),
+  };
+}
+
+function priceReader(s: MarketSources): Readers['prices'] {
+  return {
+    async last(symbol) {
+      try {
+        return (await withTimeout(() => s.quote.execute(symbol), PRICE_TIMEOUT_MS)).price;
+      } catch (error) {
+        if (error instanceof NotFoundError) return null;
+        throw error;
+      }
+    },
   };
 }
 
 export function marketReaders(s: MarketSources): Readers {
   return {
     bars: barsReader(s),
+    prices: priceReader(s),
     minutes: minuteReader(s),
     series: {
       onBars: (spec, bars, { symbol, interval }, signal) =>

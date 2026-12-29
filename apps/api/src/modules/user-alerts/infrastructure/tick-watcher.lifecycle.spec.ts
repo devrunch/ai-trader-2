@@ -30,6 +30,15 @@ describe('TickWatcherLifecycle', () => {
     expect(watcher.stop).toHaveBeenCalledOnce();
   });
 
+  it('holds a local change until the watcher has applied it', async () => {
+    const { lifecycle, watcher, listeners } = setup();
+    let applied = false;
+    watcher.changed.mockImplementation(() => new Promise<void>(resolve => { setImmediate(() => { applied = true; resolve(); }); }));
+    lifecycle.onModuleInit();
+    await listeners[0]?.(change);
+    expect(applied).toBe(true);
+  });
+
   it('only warns when starting, reloading or a change fails', async () => {
     const { lifecycle, watcher, listeners, warn } = setup();
     watcher.start.mockRejectedValue(new Error('no database'));
