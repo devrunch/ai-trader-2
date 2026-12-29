@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { AgentTaskDto, AlertCreate, AutoTrade, DeskTask, EconomicEvent, EventScorecard, NewsItemFull, ScanResult, ScreenSpec, TaskOutcome, TaskTrigger } from '@aitrader/contracts';
+import { dueEvents } from '@aitrader/contracts';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors';
 import { afterRun, MAX_TASK_DAYS, nextScheduled, tick, tickWatch, TaskRuleError, type AgentTask, type Fresh, type Tick } from '../domain/agent-task';
 import { briefKey, briefReason, formatReactions, type HeldPosition } from '../domain/event-brief';
 import { freshMoves, moveSymbols, type MoveWatch } from '../domain/move-watch';
-import { describeWatch, dueBriefs, dueEvents, eventReason, freshNews, isWatch, screenOutcome } from '../domain/watch';
+import { describeWatch, dueBriefs, eventReason, freshNews, isWatch, screenOutcome } from '../domain/watch';
 
 export interface TaskStore {
   create(task: AgentTask): Promise<void>;
