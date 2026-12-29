@@ -12,6 +12,7 @@ const desk = (patch: Record<string, unknown> = {}) => ({ place: vi.fn().mockReso
 const journal = () => { const rows: TradeRow[] = []; return { rows, add: (r: TradeRow) => { rows.push(r); return Promise.resolve(); },
   countSince: (taskId: string) => Promise.resolve(rows.filter(r => r.taskId === taskId).length), list: () => Promise.resolve(rows) }; };
 const trader = (d: ReturnType<typeof desk>, j = journal()) => new AgentTrader({ ...d, fills: vi.fn().mockResolvedValue([]) }, j, { now: () => tenAm, id: () => '00000000-0000-4000-8000-0000000000aa' });
+const noAlerts = { create: vi.fn() };
 const byName = <T extends { name: string }>(tools: T[], name: string) => tools.find(t => t.name === name);
 
 describe('assistant power tools', () => {
@@ -63,7 +64,7 @@ describe('assistant power tools', () => {
 
   it('no tool name suggests a real broker', () => {
     const tools = [...buildPaperTools(trader(desk()), deps), ...buildCalcTool(deps),
-      ...buildSkillTools({ keys: () => [], active: vi.fn() }, deps), ...buildTaskTools({ create: vi.fn(), createAlert: vi.fn(), list: vi.fn(), setState: vi.fn() }, deps)];
+      ...buildSkillTools({ keys: () => [], active: vi.fn() }, deps), ...buildTaskTools({ create: vi.fn(), list: vi.fn(), setState: vi.fn() }, noAlerts, deps)];
     for (const { name } of tools) expect(name).not.toMatch(/broker|kite|zerodha|login|token|real|live/i);
     expect(tools.filter(t => /order|position/i.test(t.name)).every(t => /paper/i.test(t.name) && /PAPER/.test(t.description))).toBe(true);
   });
@@ -94,27 +95,38 @@ describe('assistant power tools', () => {
   });
 
   it('schedules tasks in the current conversation', async () => {
-    const tasks = { create: vi.fn().mockResolvedValue({ id: 't' }), createAlert: vi.fn().mockResolvedValue({ id: 'a' }), list: vi.fn(), setState: vi.fn() };
-    const schedule = byName(buildTaskTools(tasks, deps), 'scheduleTask');
+    const tasks = { create: vi.fn().mockResolvedValue({ id: 't' }), list: vi.fn(), setState: vi.fn() };
+    const schedule = byName(buildTaskTools(tasks, noAlerts, deps), 'scheduleTask');
     await schedule?.call(ctx, { title: 'Breakout', instruction: 'Buy 10', trigger: { kind: 'price', symbol: 'NSE:INFY', op: 'above', value: 1500 } });
     expect(tasks.create).toHaveBeenCalledWith('u1', ctx.conversationId, expect.objectContaining({ title: 'Breakout' }));
   });
 
-  it('plain alerts take a price or indicator condition, never a schedule', async () => {
-    const tasks = { create: vi.fn(), createAlert: vi.fn().mockResolvedValue({ id: 'a' }), list: vi.fn(), setState: vi.fn() };
-    const alert = byName(buildTaskTools(tasks, deps), 'createAlert');
-    const trigger = { kind: 'price', symbol: 'NSE:NIFTY', op: 'above', value: 24500 };
-    expect(await alert?.call(ctx, { trigger: JSON.stringify(trigger) })).toMatchObject({ ok: true });
-    expect(tasks.createAlert).toHaveBeenCalledWith('u1', { trigger, repeat: false });
-    expect(await alert?.call(ctx, { trigger: { kind: 'schedule', cron: '0 9 * * 1-5', tz: 'Asia/Kolkata' } })).toMatchObject({ ok: false, reason: 'INVALID_INPUT' });
-    expect(tasks.create).not.toHaveBeenCalled();
+  it('creates a divergence alert through the alerts module', async () => {
+    const alerts = { create: vi.fn().mockResolvedValue({ id: 'a' }) };
+    const alert = byName(buildTaskTools({ create: vi.fn(), list: vi.fn(), setState: vi.fn() }, alerts, deps), 'createAlert');
+    const condition = { kind: 'macd-divergence', symbol: 'NSE:NIFTY', interval: '15', kinds: ['regular-bullish'] };
+    expect(await alert?.call(ctx, { condition, frequency: 'every-time', note: 'check volume' })).toMatchObject({ ok: true, data: { id: 'a' } });
+    expect(alerts.create).toHaveBeenCalledWith('u1', { condition: { ...condition, oscillator: 'macd', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60,
+      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA' } },
+      frequency: 'every-time', expiry: '30d', note: 'check volume', channels: { sound: true, email: false } });
+  });
+
+  it('takes an alert condition and channels sent as JSON text, and refuses a per-bar frequency without an interval', async () => {
+    const alerts = { create: vi.fn().mockResolvedValue({ id: 'a' }) };
+    const alert = byName(buildTaskTools({ create: vi.fn(), list: vi.fn(), setState: vi.fn() }, alerts, deps), 'createAlert');
+    const condition = { kind: 'price-cross', symbol: 'NSE:NIFTY', direction: 'up', level: 24500 };
+    expect(await alert?.call(ctx, { condition: JSON.stringify(condition), channels: JSON.stringify({ email: true }) })).toMatchObject({ ok: true });
+    expect(alerts.create).toHaveBeenCalledWith('u1', { condition, frequency: 'once', expiry: '30d', channels: { sound: true, email: true } });
+    expect(await alert?.call(ctx, { condition, frequency: 'once-per-bar' })).toMatchObject({ ok: false, reason: 'INVALID_INPUT' });
+    expect(await alert?.call(ctx, { condition: 'above 24500' })).toMatchObject({ ok: false, reason: 'INVALID_INPUT' });
+    expect(alerts.create).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('nested inputs sent as JSON text', () => {
   it('a trigger sent as a JSON string is parsed; text that is not JSON is refused', async () => {
-    const tasks = { create: vi.fn().mockResolvedValue({ id: 't' }), createAlert: vi.fn().mockResolvedValue({ id: 'a' }), list: vi.fn(), setState: vi.fn() };
-    const schedule = byName(buildTaskTools(tasks, deps), 'scheduleTask');
+    const tasks = { create: vi.fn().mockResolvedValue({ id: 't' }), list: vi.fn(), setState: vi.fn() };
+    const schedule = byName(buildTaskTools(tasks, noAlerts, deps), 'scheduleTask');
     const trigger = JSON.stringify({ kind: 'schedule', cron: '*/5 * * * *', tz: 'Asia/Kolkata' });
     expect(await schedule?.call(ctx, { title: 'EURUSD', instruction: 'check', trigger })).toMatchObject({ ok: true });
     expect(tasks.create).toHaveBeenCalledWith('u1', ctx.conversationId, expect.objectContaining({ trigger: { kind: 'schedule', cron: '*/5 * * * *', tz: 'Asia/Kolkata' } }));
@@ -163,8 +175,8 @@ describe('news tools', () => {
 
 describe('watch tools', () => {
   it('watchNews and watchEvent create the matching trigger in the caller\'s thread, with plain titles', async () => {
-    const tasks = { create: vi.fn().mockResolvedValue({ id: 'x' }), createAlert: vi.fn(), list: vi.fn(), setState: vi.fn() };
-    const tools = buildTaskTools(tasks, deps);
+    const tasks = { create: vi.fn().mockResolvedValue({ id: 'x' }), list: vi.fn(), setState: vi.fn() };
+    const tools = buildTaskTools(tasks, noAlerts, deps);
     expect(await byName(tools, 'watchNews')?.call(ctx, { markets: ['india'], keywords: ['rbi'], minImpact: 'high' })).toMatchObject({ ok: true });
     expect(tasks.create).toHaveBeenLastCalledWith('u1', ctx.conversationId, expect.objectContaining({ title: 'News: india "rbi" (high+)', maxRuns: 10, expiresInDays: 7,
       trigger: { kind: 'news', markets: ['india'], symbols: [], keywords: ['rbi'], minImpact: 'high' } }));
@@ -183,8 +195,8 @@ const note = (patch: Partial<BacktestNote> = {}): BacktestNote => ({ symbol: 'NS
 const entry = { symbol: 'NSE:INFY', side: 'buy' as const, type: 'market' as const, quantity: 10, stopLoss: 1480, target: 1560, rationale: 'RBI cut, banks and IT follow', skill: 'breakout-trading' };
 
 describe('watchMove and event options', () => {
-  const tasks = { create: vi.fn().mockResolvedValue({ id: 'x' }), createAlert: vi.fn(), list: vi.fn(), setState: vi.fn() };
-  const tools = buildTaskTools(tasks, deps);
+  const tasks = { create: vi.fn().mockResolvedValue({ id: 'x' }), list: vi.fn(), setState: vi.fn() };
+  const tools = buildTaskTools(tasks, noAlerts, deps);
   it('watchMove makes a move trigger with defaults, a plain title, and a desk symbol from the universe placeholder', async () => {
     expect(await byName(tools, 'watchMove')?.call(ctx, { universe: 'nifty50', minPct: 3, desk: {} })).toMatchObject({ ok: true });
     expect(tasks.create).toHaveBeenLastCalledWith('u1', ctx.conversationId, expect.objectContaining({ title: 'Move: nifty50 3% in 15 min', maxRuns: 10, expiresInDays: 7,

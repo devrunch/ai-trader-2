@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { AgentTaskDto, AlertCreate, AutoTrade, DeskTask, EconomicEvent, EventScorecard, NewsItemFull, ScanResult, ScreenSpec, TaskOutcome, TaskTrigger } from '@aitrader/contracts';
+import type { AgentTaskDto, AutoTrade, DeskTask, EconomicEvent, EventScorecard, NewsItemFull, ScanResult, ScreenSpec, TaskOutcome, TaskTrigger } from '@aitrader/contracts';
 import { dueEvents } from '@aitrader/contracts';
 import { ConflictError, NotFoundError, ValidationError } from '../../../shared/errors';
 import { afterRun, MAX_TASK_DAYS, nextScheduled, tick, tickWatch, TaskRuleError, type AgentTask, type Fresh, type Tick } from '../domain/agent-task';
 import { briefKey, briefReason, formatReactions, type HeldPosition } from '../domain/event-brief';
 import { freshMoves, moveSymbols, type MoveWatch } from '../domain/move-watch';
-import { describeWatch, dueBriefs, eventReason, freshNews, isWatch, screenOutcome } from '../domain/watch';
+import { dueBriefs, eventReason, freshNews, isWatch, screenOutcome } from '../domain/watch';
 
 export interface TaskStore {
   create(task: AgentTask): Promise<void>;
@@ -50,8 +50,6 @@ const fireKey = (before: AgentTask, after: AgentTask): string =>
   createHash('sha1').update(`${String(before.runs)}|${String(before.nextRunAt)}|${String(before.armed)}|${after.seen.slice(before.seen.length).join(',')}`).digest('hex').slice(0, 20);
 export interface NewTask { title: string; instruction: string; trigger: TaskTrigger; maxRuns?: number | undefined; expiresInDays?: number | undefined; autoTrade?: AutoTrade | null | undefined; desk?: DeskTask | null | undefined }
 
-const num = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 6 });
-
 const MAX_ACTIVE_PER_USER = 20;
 const MAX_FIRES_PER_TICK = 25;
 
@@ -66,17 +64,7 @@ export class AgentTasks {
     private readonly watches: WatchReader, private readonly env: { now: () => number; id: () => string },
     private readonly prefs: { autoTradeFor(userId: string): Promise<AutoTrade | null> } = { autoTradeFor: () => Promise.resolve(null) }) {}
 
-  /** A user alert: no model runs; each fire is an in-app notification. Repeating alerts fire on every fresh crossing for 30 days. */
-  async createAlert(userId: string, input: AlertCreate): Promise<AgentTaskDto & { conditionNow: number | null }> {
-    const t = input.trigger;
-    const title = isWatch(t) ? describeWatch(t) : (() => {
-      const what = t.kind === 'price' ? t.symbol : `${t.indicatorId.toUpperCase()}${t.plot ? ` ${t.plot}` : ''} ${t.symbol} ${t.interval}`;
-      return `${what} ${t.op} ${num.format(t.value)}`;
-    })();
-    return this.create(userId, null, { title, instruction: input.note ?? '', trigger: t, maxRuns: input.repeat ? 500 : 1, expiresInDays: 30 }, 'notify');
-  }
-
-  async create(userId: string, threadId: string | null, input: NewTask, mode: 'agent' | 'notify' = 'agent'): Promise<AgentTaskDto & { conditionNow: number | null }> {
+  async create(userId: string, threadId: string, input: NewTask): Promise<AgentTaskDto & { conditionNow: number | null }> {
     const active = (await this.store.list(userId)).filter(t => t.state === 'active').length;
     if (active >= MAX_ACTIVE_PER_USER) throw new ConflictError(`I am already keeping an eye on ${String(MAX_ACTIVE_PER_USER)} things; cancel one first`);
     const now = this.env.now();
@@ -92,8 +80,8 @@ export class AgentTasks {
       conditionNow = observed ?? null;
       if (observed !== undefined) armed = !(input.trigger.op === 'above' ? observed > input.trigger.value : observed < input.trigger.value);
     }
-    const task: AgentTask = { id: this.env.id(), userId, threadId, mode, title: input.title, instruction: input.instruction, trigger: input.trigger, state: 'active',
-      runs: 0, maxRuns: input.maxRuns ?? (input.trigger.kind === 'schedule' ? 20 : isWatch(input.trigger) ? 10 : 1), armed, lastRunAt: null, nextRunAt, lastError: null, lastOutcome: null, autoTrade: input.autoTrade !== undefined ? input.autoTrade : mode === 'agent' && input.trigger.kind !== 'schedule' ? await this.prefs.autoTradeFor(userId) : null, desk: input.desk ?? null, runState: 'idle', runStateAt: null, pendingFire: null, seen: [],
+    const task: AgentTask = { id: this.env.id(), userId, threadId, mode: 'agent', title: input.title, instruction: input.instruction, trigger: input.trigger, state: 'active',
+      runs: 0, maxRuns: input.maxRuns ?? (input.trigger.kind === 'schedule' ? 20 : isWatch(input.trigger) ? 10 : 1), armed, lastRunAt: null, nextRunAt, lastError: null, lastOutcome: null, autoTrade: input.autoTrade !== undefined ? input.autoTrade : input.trigger.kind !== 'schedule' ? await this.prefs.autoTradeFor(userId) : null, desk: input.desk ?? null, runState: 'idle', runStateAt: null, pendingFire: null, seen: [],
       expiresAt: now + days * 86_400_000, createdAt: now };
     await this.store.create(task);
     return { ...dto(task), conditionNow };
