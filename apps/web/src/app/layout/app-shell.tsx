@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { SESSION_EXPIRED } from '../../shared/api/http';
+import { ApiError } from '../../shared/api';
 import { House, Shield } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../shared/ui/tooltip';
 import { ThemeToggle } from '../../shared/ui/theme-toggle';
@@ -51,12 +52,16 @@ function useOwnChrome(): boolean {
 
 export function AppShell() {
   const ownChrome = useOwnChrome();
-  const signedIn = useSession().isSuccess;
+  const session = useSession();
+  // A failed background refetch keeps the user signed in; only a refusal signs them out.
+  const signedIn = session.data !== undefined && !(session.error instanceof ApiError && session.error.status === 401);
   const navigate = useNavigate();
   const client = useQueryClient();
   const path = useRouterState({ select: state => state.location.pathname });
   // The socket needs the session cookie, so it opens only once signed in.
   useEffect(() => (signedIn ? startAlertPush(liveClient(), client) : undefined), [signedIn, client]);
+  // Every fresh session check, after sign-in or a refresh, revives a socket that expired.
+  useEffect(() => { if (signedIn) liveClient().sessionRestored(); }, [signedIn, session.dataUpdatedAt]);
   // An expired session on a page that needs one goes to sign-in and comes back here afterwards, instead of failing quietly.
   useEffect(() => {
     const expired = () => {

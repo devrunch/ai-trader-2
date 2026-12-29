@@ -76,7 +76,7 @@ describe('live alert delivery', () => {
     expect(shown).toEqual([]);
     FakeNotification.permission = 'granted';
     receive(push(4));
-    expect(shown).toEqual([{ title: 'Alert 4', options: { body: 'Text 4' } }]);
+    expect(shown).toEqual([{ title: 'Alert 4', options: { body: 'Text 4', tag: id(4) } }]);
   });
 
   it('still shows the toast when the browser has no notifications or audio', () => {
@@ -87,10 +87,22 @@ describe('live alert delivery', () => {
     expect(screen.getByText('Alert 2')).toBeDefined();
   });
 
-  it('ignores a malformed push', () => {
+  it('shows nothing for a malformed push but still refreshes the lists', () => {
     receive({ title: 'Broken' });
     expect(screen.queryByText('Broken')).toBeNull();
-    expect(invalidate).not.toHaveBeenCalled();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['alerts'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notifications'] });
+  });
+
+  it('refreshes the lists even when the sound fails', () => {
+    const broken = vi.spyOn(FakeAudioContext.prototype, 'createOscillator').mockImplementation(() => { throw new Error('no audio device'); });
+    hidden = true;
+    receive(push(2, { sound: true }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['alerts'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['notifications'] });
+    expect(screen.getByText('Alert 2')).toBeDefined();
+    expect(shown).toHaveLength(1);
+    broken.mockRestore();
   });
 
   it('keeps at most four toasts, dropping the oldest', () => {

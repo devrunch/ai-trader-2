@@ -55,7 +55,7 @@ export class LiveClient {
   private lastTick = Date.now();
   private unauthorized = false;
 
-  private readonly alertListeners = new Set<(push: AlertPush) => void>();
+  private readonly alertListeners = new Set<(push: AlertPush | null) => void>();
 
   private readonly depth: DepthWatcher;
   constructor(private readonly deps: LiveClientDeps) { this.clock = deps.clock ?? new ServerClock(); this.depth = new DepthWatcher(deps.socket); }
@@ -63,8 +63,8 @@ export class LiveClient {
   /** Order-book snapshots for a symbol (about one a second); resubscribed after every reconnect. */
   watchDepth(symbol: string, handler: Parameters<DepthWatcher['watch']>[1]): () => void { return this.depth.watch(symbol, handler); }
 
-  /** Server pushes addressed to the user rather than to a subscription. */
-  onPush(_event: 'alert', fn: (push: AlertPush) => void): () => void {
+  /** Server pushes addressed to the user rather than to a subscription; `null` is one that could not be read. */
+  onPush(_event: 'alert', fn: (push: AlertPush | null) => void): () => void {
     this.alertListeners.add(fn);
     return () => { this.alertListeners.delete(fn); };
   }
@@ -84,6 +84,14 @@ export class LiveClient {
     this.timers.push(setInterval(() => { void this.syncClock(); }, CLOCK_SYNC_MS));
     setConnection({ state: 'connecting' });
     socket.connect();
+  }
+
+  /** An expired session stops reconnection until the app holds a valid one again. */
+  sessionRestored(): void {
+    if (!this.unauthorized) return;
+    this.unauthorized = false;
+    setConnection({ state: 'connecting' });
+    this.reconnectNow();
   }
 
   stop(): void {
@@ -162,8 +170,8 @@ export class LiveClient {
 
   private onAlert(payload: unknown): void {
     const push = AlertPushSchema.safeParse(payload);
-    if (!push.success) return; // the alert is still in the fire log and the notification bell
-    for (const fn of this.alertListeners) fn(push.data);
+    // Most likely an old tab after a deploy: listeners can still refetch what fired.
+    for (const fn of this.alertListeners) fn(push.success ? push.data : null);
   }
 
   private onConnect(): void {
