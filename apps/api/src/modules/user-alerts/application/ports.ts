@@ -3,7 +3,16 @@ import type { Alert } from '../domain/alert';
 
 export interface AlertStore {
   insert(alert: Alert): Promise<void>;
-  save(alert: Alert): Promise<void>;
+  /**
+   * Writes only what a user change owns: condition, frequency, expiry, note, channels, state, expiresAt, lastCheckedAt and updatedAt.
+   * An empty `eval` is a re-arm: it also resets eval, waiting and lastError. Fire history is never written.
+   */
+  saveUser(alert: Alert): Promise<void>;
+  /**
+   * Writes only what a check owns: eval, waiting, lastError, fireCount, lastFiredAt, lastCheckedAt, and state when it becomes fired or expired.
+   * Writes nothing and returns false unless the stored updatedAt is `expectedUpdatedAt`, so a check cannot undo a later user change.
+   */
+  saveEvaluation(alert: Alert, expectedUpdatedAt: number): Promise<boolean>;
   /** Reads never return soft-deleted alerts. */
   get(userId: string, id: string): Promise<Alert | null>;
   /** Newest first. */

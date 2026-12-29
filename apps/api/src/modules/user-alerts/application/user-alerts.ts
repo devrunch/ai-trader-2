@@ -25,6 +25,7 @@ function switched(alert: Alert, state: 'active' | 'paused', now: number): Alert 
 /** A user's own alerts and their fire log. */
 export class UserAlerts {
   private readonly listeners: AlertChangeListener[] = [];
+  private readonly queues = new Map<string, Promise<void>>();
 
   constructor(
     private readonly store: AlertStore,
@@ -55,29 +56,37 @@ export class UserAlerts {
 
   /** Re-arms the alert, reviving a fired or expired one; a paused alert stays paused. */
   async update(userId: string, id: string, input: UserAlertUpdate): Promise<UserAlert> {
-    const current = await this.find(userId, id);
-    const state = current.state === 'paused' ? 'paused' : 'active';
-    if (state === 'active' && current.state !== 'active') await this.ensureRoom(userId, 1);
-    const now = this.env.clock();
-    const { condition, frequency, expiry, note, channels } = input;
-    const next: Alert = {
-      ...rearmed(current, now), state, condition, frequency, expiry, note: note || null, channels, expiresAt: now + EXPIRY_MS[expiry],
-    };
-    await this.write(next);
+    const next = await this.serialised(userId, async () => {
+      const current = await this.find(userId, id);
+      const state = current.state === 'paused' ? 'paused' : 'active';
+      if (state === 'active' && current.state !== 'active') await this.ensureRoom(userId, 1);
+      const now = this.env.clock();
+      const { condition, frequency, expiry, note, channels } = input;
+      const alert: Alert = {
+        ...rearmed(current, now), state, condition, frequency, expiry, note: note || null, channels, expiresAt: now + EXPIRY_MS[expiry],
+      };
+      await this.store.saveUser(alert);
+      return alert;
+    });
+    await this.announce({ userId, alertId: id });
     return this.toDto(next);
   }
 
   async setState(userId: string, id: string, state: 'active' | 'paused'): Promise<UserAlert> {
-    const current = await this.find(userId, id);
-    const now = this.env.clock();
-    if (state === 'active' && current.state !== 'active' && isExpired(current, now)) {
-      throw new ValidationError('This alert has expired. Edit it to start it again.');
-    }
-    const next = switched(current, state, now);
-    if (!next) return this.toDto(current);
-    if (state === 'active') await this.ensureRoom(userId, 1);
-    await this.write(next);
-    return this.toDto(next);
+    const { alert, changed } = await this.serialised(userId, async () => {
+      const current = await this.find(userId, id);
+      const now = this.env.clock();
+      if (state === 'active' && current.state !== 'active' && isExpired(current, now)) {
+        throw new ValidationError('This alert has expired. Edit it to start it again.');
+      }
+      const next = switched(current, state, now);
+      if (!next) return { alert: current, changed: false };
+      if (state === 'active') await this.ensureRoom(userId, 1);
+      await this.store.saveUser(next);
+      return { alert: next, changed: true };
+    });
+    if (changed) await this.announce({ userId, alertId: id });
+    return this.toDto(alert);
   }
 
   async remove(userId: string, ids: string[]): Promise<void> {
@@ -91,12 +100,16 @@ export class UserAlerts {
   async bulk(userId: string, body: UserAlertBulk): Promise<void> {
     if (body.action === 'delete') return this.remove(userId, body.ids);
     const state = body.action === 'pause' ? 'paused' : 'active';
-    const now = this.env.clock();
-    const next = (await this.store.list(userId))
-      .filter(a => body.ids.includes(a.id))
-      .flatMap(a => switched(a, state, now) ?? []);
-    if (state === 'active') await this.ensureRoom(userId, next.length);
-    for (const alert of next) await this.write(alert);
+    const changed = await this.serialised(userId, async () => {
+      const now = this.env.clock();
+      const next = (await this.store.list(userId))
+        .filter(a => body.ids.includes(a.id))
+        .flatMap(a => switched(a, state, now) ?? []);
+      if (state === 'active') await this.ensureRoom(userId, next.length);
+      for (const alert of next) await this.store.saveUser(alert);
+      return next;
+    });
+    for (const alert of changed) await this.announce({ userId, alertId: alert.id });
   }
 
   async list(userId: string): Promise<UserAlertList> {
@@ -127,16 +140,22 @@ export class UserAlerts {
     }
   }
 
-  private async add(alert: Alert): Promise<UserAlert> {
-    await this.ensureRoom(alert.userId, 1);
-    await this.store.insert(alert);
-    await this.announce({ userId: alert.userId, alertId: alert.id });
-    return this.toDto(alert);
+  /** One user's cap checks and writes run one at a time, so parallel requests cannot pass the cap (one API instance). */
+  private serialised<T>(userId: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.queues.get(userId) ?? Promise.resolve()).then(work);
+    const settled = (): void => { if (this.queues.get(userId) === tail) this.queues.delete(userId); };
+    const tail: Promise<void> = run.then(settled, settled);
+    this.queues.set(userId, tail);
+    return run;
   }
 
-  private async write(alert: Alert): Promise<void> {
-    await this.store.save(alert);
+  private async add(alert: Alert): Promise<UserAlert> {
+    await this.serialised(alert.userId, async () => {
+      await this.ensureRoom(alert.userId, 1);
+      await this.store.insert(alert);
+    });
     await this.announce({ userId: alert.userId, alertId: alert.id });
+    return this.toDto(alert);
   }
 
   /** The write already succeeded, so a failed announcement is only logged. */

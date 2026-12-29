@@ -18,7 +18,22 @@ function setup() {
   const live = (userId: string): Alert[] => [...rows.values()].filter(a => !a.deleted && a.userId === userId).map(a => structuredClone(a));
   const store: AlertStore = {
     insert: a => { rows.set(a.id, structuredClone(a)); return Promise.resolve(); },
-    save: a => { rows.set(a.id, structuredClone(a)); return Promise.resolve(); },
+    saveUser: a => {
+      const row = rows.get(a.id);
+      if (!row) return Promise.resolve();
+      const { condition, frequency, expiry, note, channels, state, expiresAt, lastCheckedAt, updatedAt } = a;
+      const reset = Object.keys(a.eval).length === 0 ? { eval: {}, waiting: false, lastError: null } : {};
+      rows.set(a.id, structuredClone({ ...row, condition, frequency, expiry, note, channels, state, expiresAt, lastCheckedAt, updatedAt, ...reset }));
+      return Promise.resolve();
+    },
+    saveEvaluation: (a, expectedUpdatedAt) => {
+      const row = rows.get(a.id);
+      if (!row || row.deleted || row.updatedAt !== expectedUpdatedAt) return Promise.resolve(false);
+      const { waiting, lastError, fireCount, lastFiredAt, lastCheckedAt } = a;
+      const state = a.state === 'fired' || a.state === 'expired' ? a.state : row.state;
+      rows.set(a.id, structuredClone({ ...row, eval: a.eval, state, waiting, lastError, fireCount, lastFiredAt, lastCheckedAt }));
+      return Promise.resolve(true);
+    },
     get: (userId, id) => Promise.resolve(live(userId).find(a => a.id === id) ?? null),
     list: userId => Promise.resolve(live(userId)),
     active: () => Promise.resolve([...rows.values()].filter(a => !a.deleted && a.state === 'active')),
@@ -54,7 +69,7 @@ function setup() {
     rows.set(id, { ...row, ...over });
   };
   const row = (id: string): Alert | undefined => rows.get(id);
-  return { alerts, publish, warn, clock, patch, row, fireRows, tick };
+  return { alerts, store, publish, warn, clock, patch, row, fireRows, tick };
 }
 
 const fill = async (alerts: UserAlerts, count: number): Promise<string[]> => {
@@ -88,6 +103,26 @@ describe('create', () => {
     await fill(alerts, 200);
     await expect(alerts.create('u1', priceInput())).rejects.toMatchObject(limitError);
     await expect(alerts.create('u2', priceInput())).resolves.toMatchObject({ state: 'active' });
+  });
+});
+
+describe('the cap under parallel requests', () => {
+  it('rejects the 201st active alert when two creates race', async () => {
+    const { alerts } = setup();
+    await fill(alerts, 199);
+    const results = await Promise.allSettled([alerts.create('u1', priceInput()), alerts.create('u1', priceInput())]);
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect(results[1]).toMatchObject({ reason: limitError });
+    expect((await alerts.list('u1')).counts.active).toBe(200);
+  });
+
+  it('holds when a create races a resume', async () => {
+    const { alerts } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    await alerts.setState('u1', id, 'paused');
+    await fill(alerts, 199);
+    const results = await Promise.allSettled([alerts.setState('u1', id, 'active'), alerts.create('u1', priceInput())]);
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'rejected']);
   });
 });
 
@@ -153,6 +188,29 @@ describe('setState', () => {
     await alerts.setState('u1', id, 'paused');
     await fill(alerts, 200);
     await expect(alerts.setState('u1', id, 'active')).rejects.toMatchObject(limitError);
+  });
+});
+
+describe('writes by owner', () => {
+  it('keeps the fire count when the user pauses a stale copy', async () => {
+    const { alerts, store, row, patch } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    const stale = await store.get('u1', id);
+    patch(id, { fireCount: 1, lastFiredAt: NOW, eval: { side: 'above' } });
+    vi.spyOn(store, 'get').mockResolvedValueOnce(stale);
+    await alerts.setState('u1', id, 'paused');
+    expect(row(id)).toMatchObject({ state: 'paused', fireCount: 1, lastFiredAt: NOW });
+  });
+
+  it('refuses an evaluation made before a user change', async () => {
+    const { alerts, store, row, clock } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    const checked = await store.get('u1', id);
+    if (!checked) throw new Error('not stored');
+    clock.now += 1000;
+    await alerts.setState('u1', id, 'paused');
+    await expect(store.saveEvaluation({ ...checked, state: 'fired', fireCount: 1 }, checked.updatedAt)).resolves.toBe(false);
+    expect(row(id)).toMatchObject({ state: 'paused', fireCount: 0 });
   });
 });
 
