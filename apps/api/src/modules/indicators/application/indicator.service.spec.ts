@@ -31,7 +31,7 @@ function setup(runtimes: IndicatorRuntime[] = [new DoublingRuntime()], page: Par
   const bars = vi.fn((symbol: string, interval: BarsResponse['interval'], _cursor: unknown, limit: number) => Promise.resolve<BarsResponse>({
     instrumentId: symbol, resolvedId: 'NSE:RESOLVED', interval, bars: history.slice(-limit), nextBefore: null, status: { state: 'ok' }, ...page,
   }));
-  const service = new IndicatorService({ bars }, new RuntimeResolver(runtimes), () => 'Asia/Kolkata');
+  const service = new IndicatorService({ bars }, new RuntimeResolver(runtimes), () => 'Asia/Kolkata', undefined, () => null);
   return { service, bars };
 }
 const request = (indicator: IndicatorComputeRequest['indicator'], limit = 5, before?: number): IndicatorComputeRequest =>

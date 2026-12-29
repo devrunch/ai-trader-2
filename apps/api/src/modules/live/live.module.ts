@@ -48,7 +48,9 @@ function isHttpServer(value: unknown): value is HttpServer {
       useFactory: (currentUser: CurrentUser, streams: LiveSubscriptions, engine: IndicatorService, data: LiveDataAdapter, depth: ReadDepth) => {
         // Indicators emit through the gateway, which takes them as a dependency: the holder breaks the cycle.
         const holder: { gateway?: LiveGateway } = {};
-        const indicators = new LiveIndicators(streams, engine, (socketId, event, payload) => { holder.gateway?.emitTo(socketId, event, payload); });
+        const logger = new Logger(LiveIndicators.name);
+        const indicators = new LiveIndicators(streams, engine, (socketId, event, payload) => { holder.gateway?.emitTo(socketId, event, payload); },
+          message => { logger.warn(message); });
         streams.attachTap(indicators);
         const liveDepth = new LiveDepth({ resolve: symbol => data.resolve(symbol), read: id => depth.execute(id) },
           (socketId, event, payload) => { holder.gateway?.emitTo(socketId, event, payload); });

@@ -54,9 +54,22 @@ describe('MACD Divergence built-in', () => {
     expect(new Set(result.drawings?.map(d => d.label))).toEqual(new Set(['Bull', 'Bear', 'H Bull', 'H Bear']));
   });
 
-  it('the alert and the chart report the same divergences for the same bars', async () => {
+  it('draws what the detector finds on the bars it was given', async () => {
     const result = await setup().compute(request('macddiv'));
     expect(result.drawings).toEqual(await alerted(bars));
+  });
+
+  it('rejects minBars that is not below maxBars', async () => {
+    const equal = { ...request('macddiv'), indicator: { kind: 'builtin' as const, id: 'macddiv', inputs: { minBars: 9, maxBars: 9 } } };
+    await expect(setup().compute(equal)).rejects.toThrow('Input "minBars": must be below maxBars');
+    expect(() => { setup().checkInputs('macddiv', { minBars: 10, maxBars: 9 }); }).toThrow('must be below maxBars');
+  });
+
+  it('gives the script the same defaults as the inputs', () => {
+    const service = setup();
+    for (const input of service.get('builtin:macddiv@1').inputs) {
+      if (input.type !== 'source') expect(service.source('builtin:macddiv@1')).toContain(`(${JSON.stringify(input.default)}, "${input.title}"`);
+    }
   });
 
   it('draws nothing that only the forming bar confirms', async () => {

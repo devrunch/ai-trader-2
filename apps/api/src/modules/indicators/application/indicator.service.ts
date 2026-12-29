@@ -29,13 +29,13 @@ interface Plan { program: IndicatorProgram; ref: string; /** Bars the program ne
 /** FR-IN-31: the one entry point for indicator values; REST, sockets, agent tools, alerts and backtests all call it. */
 export class IndicatorService {
   constructor(private readonly market: Pick<MarketDataService, 'bars'>, private readonly runtimes: RuntimeResolver,
-    private readonly timezoneOf: (instrumentId: string) => string, private readonly inspector?: ScriptInspector,
-    private readonly formingSince: (page: BarsResponse) => number | null = () => null) {}
+    private readonly timezoneOf: (instrumentId: string) => string,
+    private readonly inspector: ScriptInspector | undefined, private readonly formingSince: (page: BarsResponse) => number | null) {}
 
   list(): IndicatorDefinition[] { return BUILTINS.map(b => b.definition); }
 
   /** Throws when the built-in is unknown or an input is out of bounds; nothing is computed. */
-  checkInputs(id: string, inputs: IndicatorChartInputs): void { domain(() => { resolveInputs(findBuiltin(id).definition.inputs, inputs); }); }
+  checkInputs(id: string, inputs: IndicatorChartInputs): void { domain(() => { const builtin = findBuiltin(id); builtin.check?.(resolveInputs(builtin.definition.inputs, inputs)); }); }
 
   get(ref: string): IndicatorDefinition { return domain(() => findBuiltinByRef(ref)).definition; }
 
@@ -135,7 +135,11 @@ function plan(node: ChainNode, interval: Interval, pines: Pines): Plan {
       plots: info?.definition.plots.map(p => p.id) ?? null, inputs: info?.inputs ?? spec.inputs };
   }
   const builtin = domain(() => findBuiltin(spec.id, spec.version));
-  const inputs = domain(() => resolveInputs(builtin.definition.inputs, spec.inputs));
+  const inputs = domain(() => {
+    const resolved = resolveInputs(builtin.definition.inputs, spec.inputs);
+    builtin.check?.(resolved);
+    return resolved;
+  });
   const shared = typeof inputs.offset === 'number' ? inputs.offset : 0;
   const own = builtin.plotOffsets?.(inputs) ?? {};
   const plots = builtin.definition.plots.map(p => p.id);

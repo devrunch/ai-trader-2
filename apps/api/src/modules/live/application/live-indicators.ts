@@ -19,7 +19,8 @@ interface Shared {
 type Emit = (socketId: string, event: string, payload: unknown) => void;
 
 const MAX_PER_SOCKET = 20;
-const DRAWING_BARS = 300;
+/** Bars in a series, on first load and on every redraw, so redrawn lines cover what the first load did. */
+const SERIES_BARS = 500;
 const stable = (value: unknown): string => JSON.stringify(value, (_k, v: unknown) =>
   v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : v);
 
@@ -35,7 +36,8 @@ export class LiveIndicators implements BarTap {
   private readonly onChart = new Map<string, Map<string, IndicatorChartInstance>>();
 
   constructor(private readonly subscriptions: { describe(socketId: string, subscriptionId: string): SubscriptionRef | null },
-    private readonly engine: IndicatorEngine, private readonly emit: Emit) {}
+    private readonly engine: IndicatorEngine, private readonly emit: Emit,
+    private readonly warn: (message: string) => void) {}
 
   async subscribe(socketId: string, value: unknown): Promise<Ack> {
     const parsed = IndicatorSubscribeSchema.safeParse(value);
@@ -76,7 +78,7 @@ export class LiveIndicators implements BarTap {
     for (const id of parsed.data.instanceIds ?? chart?.keys() ?? []) chart?.delete(id);
   }
 
-  bar(sub: SubscriptionRef, bar: Bar, seq: number): void {
+  bar(sub: SubscriptionRef, bar: Bar, seq: number, closed = false): void {
     const keys = new Set([...(this.bySubscription.get(sub.id) ?? [])].map(a => this.keyOf(a)).filter((k): k is string => k !== undefined));
     for (const key of keys) {
       const entry = this.shared.get(key);
@@ -88,8 +90,12 @@ export class LiveIndicators implements BarTap {
         const last = result.times.at(-1);
         apply(result, point);
         this.send(entry, point, seq);
-        // A newer bar means the one before it closed.
-        if (result.drawings && last !== undefined && point.barTime > last) await this.redraw(entry, result, point, seq);
+        // A newer bar also means the one before it closed, should its close have been missed.
+        if (result.drawings && (closed || (last !== undefined && point.barTime > last))) {
+          await this.redraw(entry, result, point, seq).catch((error: unknown) => {
+            this.warn(`Indicator redraw failed for ${sub.instrumentId} ${sub.interval}: ${error instanceof Error ? error.name : 'unknown'}`);
+          });
+        }
       }).catch(() => undefined);
     }
   }
@@ -104,7 +110,7 @@ export class LiveIndicators implements BarTap {
   /** Values are already out, so a slow or failed read only leaves the previous drawings until the next close. */
   private async redraw(entry: Shared, result: IndicatorResult, point: Point, seq: number): Promise<void> {
     const redraw = ++entry.redraws;
-    const fresh = await this.engine.open({ ...entry.request, range: { limit: DRAWING_BARS } });
+    const fresh = await this.engine.open(entry.request);
     fresh.stream.close();
     if (redraw !== entry.redraws || !fresh.result.drawings) return;
     result.drawings = fresh.result.drawings;
@@ -125,7 +131,7 @@ export class LiveIndicators implements BarTap {
     const key = `${sub.instrumentId}|${sub.interval}|${stable(item.indicator)}${others.length ? `|${item.instanceId}|${stable(others)}` : ''}`;
     const existing = this.shared.get(key);
     if (existing) return existing;
-    const request: IndicatorComputeRequest = { symbol: sub.instrumentId, interval: sub.interval, indicator: item.indicator, range: { limit: 500 },
+    const request: IndicatorComputeRequest = { symbol: sub.instrumentId, interval: sub.interval, indicator: item.indicator, range: { limit: SERIES_BARS },
       instanceId: item.instanceId, ...(item.label && { label: item.label }), ...(others.length && { others }) };
     const entry: Shared = { key, request, lastSeq: 0, redraws: 0, attachments: new Set(), ready: this.engine.open(request) };
     this.shared.set(key, entry);

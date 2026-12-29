@@ -9,14 +9,16 @@ export interface Builtin {
   warmup(inputs: ResolvedInputs, interval: Interval): number;
   /** Plots TradingView draws with their own `offset`, added to the `offset` input; plot id → bars. */
   plotOffsets?(inputs: ResolvedInputs): Readonly<Record<string, number>>;
+  /** Throws on inputs that are each in bounds but contradict one another. */
+  check?(inputs: ResolvedInputs): void;
   /** Lines found on closed bars; `plot` gives a plot's values, one per bar. */
   drawings?(bars: readonly Bar[], plot: (id: string) => (number | null)[], inputs: ResolvedInputs): IndicatorDrawing[];
 }
 
 type Spec = Omit<IndicatorDefinition, 'ref' | 'version' | 'levels'> & Partial<Pick<IndicatorDefinition, 'levels'>> & Omit<Builtin, 'definition'>;
 
-export function defineBuiltin({ pine, warmup, plotOffsets, drawings, levels = [], ...definition }: Spec): Builtin {
-  return { definition: { ...definition, ref: `builtin:${definition.id}@1`, version: 1, levels }, pine, warmup, ...(plotOffsets && { plotOffsets }), ...(drawings && { drawings }) };
+export function defineBuiltin({ pine, warmup, plotOffsets, check, drawings, levels = [], ...definition }: Spec): Builtin {
+  return { definition: { ...definition, ref: `builtin:${definition.id}@1`, version: 1, levels }, pine, warmup, ...(plotOffsets && { plotOffsets }), ...(check && { check }), ...(drawings && { drawings }) };
 }
 
 const DAYS_PER_BAR: Record<Interval, number> = { '1S': 1 / 86400, '5S': 5 / 86400, '15S': 15 / 86400, '30S': 30 / 86400, '1': 1 / 1440, '3': 3 / 1440, '5': 5 / 1440, '15': 15 / 1440, '30': 30 / 1440,

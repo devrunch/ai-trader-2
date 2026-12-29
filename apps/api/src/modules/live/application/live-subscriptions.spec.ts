@@ -56,6 +56,19 @@ describe('LiveSubscriptions (FR-LS-1, FR-LS-2, E10, E11, E16, E24, NFR-RB-1)', (
     expect(emitted?.bar).toMatchObject({ time: start, open: 10, high: 15, low: 9, close: 14, volume: 4 });
   });
 
+  it.each([
+    ['1', 0, true], ['5', 4, true], ['5', 3, false], ['1D', 374, true], ['1D', 100, false],
+  ])('tells the tap whether a closed minute ends the %s bar (minute %i: %s)', async (interval, minute, ends) => {
+    const h = harness();
+    const bars = vi.fn();
+    h.service.attachTap({ bar: bars, ended: () => undefined });
+    await h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval });
+    const time = start + minute * 60_000;
+    h.fire({ type: 'bar', update: update(1, time) });
+    h.fire({ type: 'bar', update: { ...update(2, time), kind: 'closed' } });
+    expect(bars.mock.calls.map(call => call[3] as boolean)).toEqual([false, ends]);
+  });
+
   it('second intervals snapshot from the ring, then number their own bars and ignore minute updates (FR-CH-8)', async () => {
     const h = harness({ seq: 7, read: interval => interval === '5S' ? [bar(start, 10)] : [] });
     const ack = await h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '5S', afterSeq: 3 });

@@ -1,5 +1,6 @@
 import { MACD_DIVERGENCE_DEFAULTS as defaults, type DivergenceKind, type IndicatorDrawing, type IndicatorInputDef } from '@aitrader/contracts';
 import { findDivergences } from '../divergence';
+import { InvalidIndicatorInputError } from '../errors';
 import { numberInput, stringInput } from '../inputs';
 import { defineBuiltin } from './define';
 import { MACD } from './oscillators';
@@ -29,6 +30,9 @@ export const MACD_DIVERGENCE = defineBuiltin({
   ],
   plots: MACD.definition.plots, levels: MACD.definition.levels,
   warmup: (values, interval) => MACD.warmup(values, interval),
+  check(inputs) {
+    if (numberInput(inputs, 'minBars') >= numberInput(inputs, 'maxBars')) throw new InvalidIndicatorInputError('minBars', 'must be below maxBars');
+  },
   drawings(bars, plot, inputs) {
     const input = { times: bars.map(b => b.time), highs: bars.map(b => b.high), lows: bars.map(b => b.low), osc: plot(stringInput(inputs, 'oscillator')) };
     const found = findDivergences(input, { left: numberInput(inputs, 'pivotLeft'), right: numberInput(inputs, 'pivotRight'),
@@ -43,9 +47,9 @@ export const MACD_DIVERGENCE = defineBuiltin({
   },
   // The divergence lines are drawn by the server; the script holds the plots.
   pine: `${MACD.pine.replace('indicator("Moving Average Convergence Divergence", "MACD")', 'indicator("MACD Divergence")')}
-oscillator = input.string("macd", "Oscillator", options = ["macd", "histogram"])
-pivot_left = input.int(5, "Pivot Left", minval = 1, maxval = 20)
-pivot_right = input.int(5, "Pivot Right", minval = 1, maxval = 20)
-min_bars = input.int(5, "Min Bars Between Pivots", minval = 1, maxval = 200)
-max_bars = input.int(60, "Max Bars Between Pivots", minval = 1, maxval = 200)`,
+oscillator = input.string("${defaults.oscillator}", "Oscillator", options = ["macd", "histogram"])
+pivot_left = input.int(${String(defaults.pivotLeft)}, "Pivot Left", minval = 1, maxval = 20)
+pivot_right = input.int(${String(defaults.pivotRight)}, "Pivot Right", minval = 1, maxval = 20)
+min_bars = input.int(${String(defaults.minBars)}, "Min Bars Between Pivots", minval = 1, maxval = 200)
+max_bars = input.int(${String(defaults.maxBars)}, "Max Bars Between Pivots", minval = 1, maxval = 200)`,
 });

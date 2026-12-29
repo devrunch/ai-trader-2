@@ -101,7 +101,7 @@ export type IndicatorPlotSeries = z.infer<typeof IndicatorPlotSeriesSchema>;
 export const IndicatorResultSchema = z.strictObject({
   instrumentId: z.string(), resolvedId: z.string(), interval: z.enum(INTERVALS), ref: z.string(), inputs: IndicatorChartInputsSchema,
   times: z.array(z.number().int()), plots: z.array(IndicatorPlotSeriesSchema), status: DataStatusSchema,
-  /** Present only for indicators that draw. */
+  /** Present only for indicators that draw: every line found over this result's range. */
   drawings: z.array(IndicatorDrawingSchema).optional(),
   /** Why some values are `na` beyond warm-up, for example no data for a `request.security` symbol (E27). */
   reason: z.string().max(300).optional(),
@@ -110,7 +110,7 @@ export type IndicatorResult = z.infer<typeof IndicatorResultSchema>;
 
 export const IndicatorUpdateSchema = z.strictObject({
   instanceId: z.string().min(1).max(100), barTime: z.number().int(), values: z.record(z.string(), z.number().nullable()), seq: z.number().int().nonnegative(),
-  /** Replaces the drawings, sent after a bar closes. */
+  /** Sent after a bar closes: the full set over the same range as the first load. Replace the held lines, never append; `[]` clears them, absent keeps them. */
   drawings: z.array(IndicatorDrawingSchema).optional(),
 });
 export type IndicatorUpdate = z.infer<typeof IndicatorUpdateSchema>;

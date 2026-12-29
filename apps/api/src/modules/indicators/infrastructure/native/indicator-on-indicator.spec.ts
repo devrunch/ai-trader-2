@@ -11,7 +11,7 @@ const history = fixtureBars(300);
 const service = () => new IndicatorService(
   { bars: vi.fn((symbol: string, interval: BarsResponse['interval'], _c: unknown, limit: number) => Promise.resolve<BarsResponse>({
     instrumentId: symbol, resolvedId: symbol, interval, bars: history.slice(-limit), nextBefore: null, status: { state: 'ok' } })) },
-  new RuntimeResolver([new NativeRuntime()]), () => 'UTC');
+  new RuntimeResolver([new NativeRuntime()]), () => 'UTC', undefined, () => null);
 const rsi: IndicatorChartInstance = { instanceId: 'rsi1', label: 'RSI 14', indicator: { kind: 'builtin', id: 'rsi', inputs: { length: 14 } } };
 const obv: IndicatorChartInstance = { instanceId: 'obv1', label: 'OBV', indicator: { kind: 'builtin', id: 'obv', inputs: {} } };
 const request = (indicator: IndicatorComputeRequest['indicator'], others: IndicatorChartInstance[], instanceId = 'sma1'): IndicatorComputeRequest =>
@@ -70,7 +70,7 @@ describe('indicator on indicator', () => {
   it('reads enough bars for the parent to converge before the child starts', async () => {
     const bars = vi.fn((symbol: string, interval: BarsResponse['interval'], _c: unknown, limit: number) => Promise.resolve<BarsResponse>({
       instrumentId: symbol, resolvedId: symbol, interval, bars: history.slice(-limit), nextBefore: null, status: { state: 'ok' } }));
-    const svc = new IndicatorService({ bars }, new RuntimeResolver([new NativeRuntime()]), () => 'UTC');
+    const svc = new IndicatorService({ bars }, new RuntimeResolver([new NativeRuntime()]), () => 'UTC', undefined, () => null);
     await svc.compute({ ...request(smaOf({ from: 'rsi1', plot: 'rsi' }), [rsi]), range: { limit: 10 } });
     await svc.compute({ symbol: 'NSE:X', interval: '15', indicator: rsi.indicator, range: { limit: 10 } });
     const [child, plain] = bars.mock.calls.map(call => call[3]);
@@ -88,7 +88,7 @@ describe('indicator on indicator', () => {
     open.stream.close();
     const all = [...history, ticks[2] as Bar, ticks[3] as Bar];
     const fresh = await new IndicatorService({ bars: () => Promise.resolve<BarsResponse>({ instrumentId: 'NSE:X', resolvedId: 'NSE:X', interval: '15', bars: all, nextBefore: null, status: { state: 'ok' } }) },
-      new RuntimeResolver([new NativeRuntime()]), () => 'UTC').compute({ ...request(smaOf({ from: 'rsi1', plot: 'rsi' }), [rsi]), range: { limit: 400 } });
+      new RuntimeResolver([new NativeRuntime()]), () => 'UTC', undefined, () => null).compute({ ...request(smaOf({ from: 'rsi1', plot: 'rsi' }), [rsi]), range: { limit: 400 } });
     expect(point?.values.ma).toBe(fresh.plots[0]?.values.at(-1));
     expect(point?.barTime).toBe(ticks[3]?.time);
   });

@@ -6,7 +6,7 @@ import { RuntimeResolver } from '../../application/runtime-resolver';
 
 const bars: Bar[] = [1, 2, 3, 4, 5, 4, 3, 4, 5, 6, 7, 6].map((close, i) => ({ time: 1_700_000_000_000 + i * 86_400_000, open: close, high: close + 1, low: close - 1, close, volume: 100 }));
 const market = () => { const calls: unknown[] = []; return { calls, bars: (...args: unknown[]) => { calls.push(args); return Promise.resolve({ instrumentId: 'NSE:X', resolvedId: 'NSE:X', interval: '1D' as const, bars, nextBefore: null, status: { state: 'ok' as const } }); } }; };
-const service = (m = market()) => ({ m, service: new IndicatorService(m, new RuntimeResolver([new NativeRuntime()]), () => 'UTC') });
+const service = (m = market()) => ({ m, service: new IndicatorService(m, new RuntimeResolver([new NativeRuntime()]), () => 'UTC', undefined, () => null) });
 
 describe('IndicatorService.computeOnBars', () => {
   it('computes a hand-checked SMA and EMA on supplied bars without touching market data', async () => {

@@ -18,9 +18,10 @@ function setup() {
     return Promise.resolve({ result, stream: { push: (b: Bar) => Promise.resolve({ barTime: b.time, values: { ma: b.close } }), close: closed } });
   });
   const sent: Array<[string, string, unknown]> = [];
+  const warn = vi.fn<(message: string) => void>();
   const live = new LiveIndicators({ describe: (socketId, id) => Object.values(subs).find(s => s.id === id && s.socketId === socketId) ?? null },
-    { open }, (socketId, event, payload) => { sent.push([socketId, event, payload]); });
-  return { live, open, closed, sent };
+    { open }, (socketId, event, payload) => { sent.push([socketId, event, payload]); }, warn);
+  return { live, open, closed, sent, warn };
 }
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -90,11 +91,72 @@ describe('LiveIndicators drawings', () => {
     drawn = 2000;
     live.bar(subs.s1 as SubscriptionRef, bar(3000, 12), 7); // 2000 has closed
     await flush();
-    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ indicator: macddiv.indicator, range: { limit: 300 } }));
-    expect(sent.at(-1)).toEqual(['sock1', 'indicator', { subscriptionId: subs.s1?.id, instanceId: 'd', barTime: 3000, values: { ma: 12 }, seq: 7, drawings: [line(2000)] }]);
+        expect(sent.at(-1)).toEqual(['sock1', 'indicator', { subscriptionId: subs.s1?.id, instanceId: 'd', barTime: 3000, values: { ma: 12 }, seq: 7, drawings: [line(2000)] }]);
     expect(closed).toHaveBeenCalledTimes(1); // the recompute's stream; the live one stays
     const late = await live.subscribe('sock2', { subscriptionId: subs.s2?.id, indicators: [{ ...macddiv, instanceId: 'e' }] });
     expect(late).toMatchObject({ ok: true, results: [{ result: { drawings: [line(2000)] } }] });
+  });
+
+  type Opened = Awaited<ReturnType<IndicatorEngine['open']>>;
+  /** Each open answers with the drawings `next` returns. */
+  async function drawing(next: () => Promise<number>) {
+    const h = setup();
+    const base = h.open.getMockImplementation() as IndicatorEngine['open'];
+    h.open.mockImplementation(async request => {
+      const time = await next();
+      const opened: Opened = await base(request);
+      return { ...opened, result: { ...opened.result, drawings: [line(time)] } };
+    });
+    await h.live.subscribe('sock1', { subscriptionId: subs.s1?.id, indicators: [macddiv] });
+    const drawings = () => h.sent.flatMap(([, , payload]) => (payload as { drawings?: unknown[] }).drawings ?? []);
+    return { ...h, drawings };
+  }
+  const s1 = subs.s1 as SubscriptionRef;
+
+  it('redraws over the same range as the first load', async () => {
+    const { live, open } = await drawing(() => Promise.resolve(1000));
+    live.bar(s1, bar(3000, 12), 7);
+    await flush();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(open.mock.calls[1]?.[0]).toEqual(open.mock.calls[0]?.[0]);
+  });
+
+  it('draws a divergence confirmed by the session\'s last bar without a reload', async () => {
+    let drawn = 1000;
+    const { live, drawings } = await drawing(() => Promise.resolve(drawn));
+    drawn = 2000;
+    live.bar(s1, bar(2000, 11), 6, true); // the last bar closes; none follows
+    await flush();
+    expect(drawings()).toEqual([line(2000)]);
+  });
+
+  it('keeps the newer drawings when an older recompute finishes last', async () => {
+    const waiting: Array<(time: number) => void> = [];
+    let first = true;
+    const { live, drawings } = await drawing(() => {
+      if (first) { first = false; return Promise.resolve(1000); }
+      return new Promise(resolve => { waiting.push(resolve); });
+    });
+    live.bar(s1, bar(3000, 12), 7);
+    await flush();
+    live.bar(s1, bar(4000, 13), 8);
+    await flush();
+    waiting[1]?.(3000);
+    await flush();
+    waiting[0]?.(2000);
+    await flush();
+    expect(drawings()).toEqual([line(3000)]);
+  });
+
+  it('warns and keeps the old drawings when a recompute fails', async () => {
+    const { live, open, warn, drawings } = await drawing(() => Promise.resolve(1000));
+    open.mockRejectedValueOnce(Object.assign(new Error('secret detail'), { name: 'TimeoutError' }));
+    live.bar(s1, bar(3000, 12), 7);
+    await flush();
+    expect(warn).toHaveBeenCalledWith('Indicator redraw failed for NSE:INFY 5: TimeoutError');
+    expect(drawings()).toEqual([]);
+    const late = await live.subscribe('sock2', { subscriptionId: subs.s2?.id, indicators: [{ ...macddiv, instanceId: 'e' }] });
+    expect(late).toMatchObject({ ok: true, results: [{ result: { drawings: [line(1000)] } }] });
   });
 
   it('does not recompute an indicator without drawings', async () => {
