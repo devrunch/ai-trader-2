@@ -71,7 +71,9 @@ describe('User alerts tables (migration 0049)', () => {
   it('carries over the owner, state, dates, note and frequency', async () => {
     const one = await rowOf(price);
     expect(one).toMatchObject({ userId, state: 'active', frequency: 'once', expiry: '30d', note: 'Breakout', channels: { sound: true, email: false },
-      eval: {}, waiting: false, fireCount: 0, lastError: null, lastFiredAt: null, lastCheckedAt: null, deletedAt: null });
+      eval: {}, waiting: false, fireCount: 0, lastError: null, lastFiredAt: null, deletedAt: null });
+    // The catch-up replay must start now, not at the old alert's creation.
+    expect(Date.now() - Date.parse(one?.lastCheckedAt ?? '')).toBeLessThan(60_000);
     expect(Date.parse(one?.expiresAt ?? '')).toBe(Date.parse(expires));
     expect(Date.parse(one?.createdAt ?? '')).toBe(Date.parse(created));
     expect(await rowOf(indicator)).toMatchObject({ state: 'paused', frequency: 'every-time', note: null });
