@@ -9,6 +9,8 @@ import { AiButton } from '../../shared/ui/ai-button';
 import { Wordmark } from '../../shared/ui/brand-mark';
 import { useSession } from '../../features/auth';
 import { DeskRunningPill } from '../../features/desk';
+import { AlertToasts, startAlertPush } from '../../features/alerts';
+import { liveClient } from '../../shared/live';
 import { NewVersionBar } from './new-version-bar';
 
 function MainNav() {
@@ -53,6 +55,8 @@ export function AppShell() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const path = useRouterState({ select: state => state.location.pathname });
+  // The socket needs the session cookie, so it opens only once signed in.
+  useEffect(() => (signedIn ? startAlertPush(liveClient(), client) : undefined), [signedIn, client]);
   // An expired session on a page that needs one goes to sign-in and comes back here afterwards, instead of failing quietly.
   useEffect(() => {
     const expired = () => {
@@ -74,5 +78,6 @@ export function AppShell() {
       </span>
     </header>}
     <main className="flex min-h-0 flex-1 flex-col"><Outlet /></main>
+    <AlertToasts />
   </div>;
 }

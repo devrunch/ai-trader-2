@@ -233,4 +233,17 @@ describe('LiveClient (FR-LS-3/4, E7–E11, E14, FR-UI-8)', () => {
     client.watchIndicator('NSE:A', '1', 'c', spec, { onReset: vi.fn(), onUpdate: vi.fn(), onError: vi.fn() }, 'SMA 9');
     expect(socket.sent.at(-1)?.payload).toEqual({ subscriptionId: SUB_A, indicators: [{ instanceId: 'c', label: 'SMA 9', indicator: spec }] });
   });
+
+  it('hands a well-formed alert push to its listeners and drops a malformed one', () => {
+    const { socket, client } = setup();
+    const seen = vi.fn();
+    const off = client.onPush('alert', seen);
+    const push = { notificationId: null, alertId: SUB_A, fireId: SUB_B, title: 'Hit', body: null, symbol: null, interval: null, sound: true };
+    socket.fire('alert', push);
+    socket.fire('alert', { title: 'Broken' });
+    expect(seen.mock.calls).toEqual([[push]]);
+    off();
+    socket.fire('alert', push);
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
 });
