@@ -8,7 +8,7 @@ const message = { userId: 'user-1', event: 'alert' as const,
   payload: { notificationId: null, alertId: id, fireId: id, title: 'T', body: null, symbol: null, interval: null, sound: true } };
 
 function harness() {
-  const subscriber = Object.assign(new EventEmitter(), { status: 'ready', subscribe: vi.fn().mockResolvedValue(1), disconnect: vi.fn() });
+  const subscriber = Object.assign(new EventEmitter(), { status: 'ready', subscribe: vi.fn().mockResolvedValue(1), connect: vi.fn().mockResolvedValue(undefined), disconnect: vi.fn() });
   const redis = new Redis({ lazyConnect: true });
   const publish = vi.spyOn(redis, 'publish').mockResolvedValue(1);
   vi.spyOn(redis, 'duplicate').mockReturnValue(subscriber as unknown as Redis);
@@ -37,6 +37,17 @@ describe('RedisUserPush', () => {
     h.subscriber.emit('message', 'user:push', JSON.stringify({ ...message, event: 'other' }));
     expect(listener).not.toHaveBeenCalled();
     expect(h.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('subscribes to user:push once the subscriber becomes ready after a failed connect', async () => {
+    const h = harness();
+    h.subscriber.status = 'wait';
+    h.subscriber.connect.mockRejectedValue(new Error('down'));
+    h.push.subscribe(vi.fn());
+    await vi.waitFor(() => { expect(h.warn).toHaveBeenCalled(); });
+    expect(h.subscriber.subscribe).not.toHaveBeenCalled();
+    h.subscriber.emit('ready');
+    expect(h.subscriber.subscribe).toHaveBeenCalledWith('user:push');
   });
 
   it('rejects with UNAVAILABLE when Redis cannot publish', async () => {

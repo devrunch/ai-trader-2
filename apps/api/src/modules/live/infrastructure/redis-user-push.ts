@@ -28,9 +28,10 @@ export class RedisUserPush implements UserPushBus {
     const start = (): void => { void subscriber.subscribe(CHANNEL).catch(failed); };
     subscriber.on('error', failed);
     subscriber.on('message', (_channel, raw) => { this.received(raw, listener); });
+    // Every ready, not just the first: ioredis only restores channels that were already subscribed.
+    subscriber.on('ready', start);
     if (subscriber.status === 'ready') start();
-    else if (subscriber.status === 'wait') void subscriber.connect().then(start, failed);
-    else subscriber.once('ready', start);
+    else if (subscriber.status === 'wait') void subscriber.connect().catch(failed);
   }
 
   onModuleDestroy(): void { this.subscriber?.disconnect(); }

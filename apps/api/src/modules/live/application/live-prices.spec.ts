@@ -41,6 +41,16 @@ describe('LivePrices', () => {
     expect(h.listener).not.toHaveBeenCalled();
   });
 
+  it('keeps delivering bars when the listener throws', async () => {
+    const h = harness();
+    h.listener.mockImplementation(() => { throw new TypeError('bug'); });
+    h.onGap.mockImplementation(() => { throw new TypeError('bug'); });
+    await h.watch();
+    expect(() => { h.fire({ type: 'bar', update }); h.fire({ type: 'reconnect' }); h.fire({ type: 'bar', update }); }).not.toThrow();
+    expect(h.listener).toHaveBeenCalledTimes(2);
+    expect(h.warn.mock.calls).toEqual(Array(3).fill(['Live listener failed for NSE:TEST: TypeError']));
+  });
+
   it('returns null when the lease is refused', async () => {
     const h = harness();
     h.data.acquire.mockRejectedValue(new Error('refused'));

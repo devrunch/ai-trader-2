@@ -7,20 +7,26 @@ export class LivePrices {
   constructor(private readonly data: Pick<LiveData, 'resolve' | 'acquire' | 'watch' | 'release'>,
     private readonly warn: (message: string) => void) {}
 
-  /** Null when the symbol is unknown or the lease is refused. `onGap` means bars may have been missed. */
+  /**
+   * Null when the symbol is unknown or the lease is refused. `onGap` means bars may have been missed.
+   * Rejects when resolve fails.
+   */
   async watch(symbol: string, listener: (update: LivePriceUpdate) => void, onGap: () => void): Promise<(() => Promise<void>) | null> {
     const instrumentId = await this.data.resolve(symbol);
     if (!instrumentId) return null;
     const unwatch = this.data.watch(instrumentId, change => {
-      if (change.type === 'reconnect') { onGap(); return; }
-      if (change.type !== 'bar') return;
-      const { seq, bar, kind } = change.update;
-      listener({ instrumentId, seq, bar, kind });
+      // The bus calls listeners in a bare loop: a throw here would starve the ones after it.
+      try {
+        if (change.type === 'reconnect') { onGap(); return; }
+        if (change.type !== 'bar') return;
+        const { seq, bar, kind } = change.update;
+        listener({ instrumentId, seq, bar, kind });
+      } catch (error) { this.warn(`Live listener failed for ${instrumentId}: ${errorName(error)}`); }
     });
     try { await this.data.acquire(instrumentId); }
     catch (error) {
       unwatch();
-      this.warn(`Live lease refused for ${instrumentId}: ${error instanceof Error ? error.name : 'UnknownError'}`);
+      this.warn(`Live lease refused for ${instrumentId}: ${errorName(error)}`);
       return null;
     }
     let released = false;
@@ -33,3 +39,5 @@ export class LivePrices {
     };
   }
 }
+
+function errorName(error: unknown): string { return error instanceof Error ? error.name : 'UnknownError'; }
