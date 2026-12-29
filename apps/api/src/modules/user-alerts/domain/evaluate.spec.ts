@@ -82,7 +82,18 @@ describe('evaluate price cross', () => {
 
   it('does not fire again while the price rests on the level after crossing down', () => {
     const start = alert({ ...above100, direction: 'down' }, { eval: { side: 'above' } });
-    expect(run(start, [price(100), price(100), price(100)]).keys).toEqual(['t:100']);
+    expect(run(start, [price(99), price(100), price(100)]).keys).toEqual(['t:99']);
+  });
+
+  it('does not fire an either alert resting on the level', () => {
+    const start = alert({ ...above100, direction: 'either' }, { eval: { side: 'above' } });
+    const out = run(start, [price(100), price(100), price(100), price(100), price(100)]);
+    expect(out.keys).toEqual([]);
+    expect(out.alert.eval.side).toBe('at');
+  });
+
+  it('fires up after touching the level from above then rising', () => {
+    expect(run(alert(above100), [price(101), price(100), price(102)]).keys).toEqual(['t:102']);
   });
 
   it('fires once then becomes fired', () => {
@@ -114,6 +125,12 @@ describe('evaluate price cross', () => {
     expect(forming).toMatchObject({ fire: null, alert: { eval: { side: 'below' } } });
     expect(evaluate(forming.alert, price(101, { closed: true, fireKey: 'c' }), NOW).fire?.key).toBe('c');
   });
+
+  it('ignores a wick that closed back for once-per-bar-close', () => {
+    const start = alert({ ...above100, interval: '15' }, { frequency: 'once-per-bar-close', eval: { side: 'below' } });
+    const out = evaluate(start, price(99.5, { closed: true, prev: 99, high: 101, low: 99 }), NOW);
+    expect(out).toMatchObject({ fire: null, alert: { eval: { side: 'below' } } });
+  });
 });
 
 describe('evaluate price range', () => {
@@ -132,6 +149,20 @@ describe('evaluate price range', () => {
 
   it('does not fire enters when created inside the range', () => {
     expect(run(alert(range), [price(105), price(106)]).keys).toEqual([]);
+  });
+
+  it('treats a price on a bound as not yet across it', () => {
+    const exits = { ...range, mode: 'exits' };
+    expect(run(alert(exits), [price(99), price(100), price(99)]).keys).toEqual([]);
+    expect(run(alert(exits), [price(105), price(110), price(111)]).keys).toEqual(['t:111']);
+    expect(run(alert(range), [price(99), price(100), price(100)]).keys).toEqual([]);
+    expect(run(alert(range), [price(99), price(100), price(101)]).keys).toEqual(['t:101']);
+  });
+
+  it('judges only closes for once-per-bar-close', () => {
+    const start = alert({ ...range, interval: '15' }, { frequency: 'once-per-bar-close', eval: { side: 'outside' } });
+    expect(evaluate(start, price(99, { closed: true, high: 105 }), NOW).fire).toBeNull();
+    expect(evaluate(start, price(105, { closed: true, high: 120 }), NOW).fire?.value).toBe(105);
   });
 
   it('fires exits on inside to outside only', () => {
@@ -159,6 +190,11 @@ describe('evaluate indicator series', () => {
 
   it('fires both ways for either', () => {
     expect(run(alert({ ...rsi, direction: 'either' }), [series(60), series(80), series(65)]).keys).toEqual([`bar:${String(BAR)}:above`, `bar:${String(BAR)}:below`]);
+  });
+
+  it('does not fire while the value rests on the comparison', () => {
+    const start = alert({ ...rsi, direction: 'either' }, { eval: { side: 'above' } });
+    expect(run(start, [series(70), series(70), series(70)]).keys).toEqual([]);
   });
 
   it('ignores a forming bar for once-per-bar-close', () => {
@@ -191,21 +227,48 @@ describe('evaluate price move', () => {
 });
 
 describe('evaluate divergence', () => {
+  const seen = (...list: ReturnType<typeof found>[]): Observation => ({ kind: 'divergence', found: list });
+  const old = found('regular-bullish', BAR - 900_000);
+  const next = found('regular-bullish', BAR);
+  const both = { ...divergence, kinds: ['regular-bullish', 'regular-bearish'] };
+
+  it('arms on the first divergence observation without firing', () => {
+    const out = evaluate(alert(divergence), seen(old, found('regular-bearish', BAR)), NOW);
+    expect(out.fire).toBeNull();
+    expect(out.alert.eval.divergences).toEqual([`regular-bullish:${String(BAR - 900_000)}`]);
+  });
+
   it('fires each divergence once', () => {
-    const obs: Observation = { kind: 'divergence', found: [found('regular-bullish', BAR)] };
-    const first = evaluate(alert(divergence), obs, NOW);
+    const armed = evaluate(alert(divergence), seen(), NOW);
+    expect(armed.alert.eval.divergences).toEqual([]);
+    const first = evaluate(armed.alert, seen(next), NOW);
     expect(first.fire).toMatchObject({ key: `div:regular-bullish:${String(BAR)}`, value: -2.1, barTime: BAR });
-    expect(evaluate(first.alert, obs, NOW + 60_000).fire).toBeNull();
+    expect(evaluate(first.alert, seen(next), NOW).fire).toBeNull();
   });
 
-  it('skips unwanted kinds and divergences confirmed before the alert existed', () => {
-    const obs: Observation = { kind: 'divergence', found: [found('regular-bearish', BAR), found('regular-bullish', BAR - 120_000)] };
-    expect(evaluate(alert(divergence), obs, NOW).fire).toBeNull();
+  it('fires a divergence confirmed on the next bar after a fire', () => {
+    const following = found('regular-bullish', BAR + 900_000);
+    const out = run(alert(divergence), [seen(), seen(next), seen(next, following)]);
+    expect(out.keys).toEqual([`div:regular-bullish:${String(BAR)}`, `div:regular-bullish:${String(BAR + 900_000)}`]);
   });
 
-  it('reports the newest of several new divergences', () => {
-    const obs: Observation = { kind: 'divergence', found: [found('regular-bullish', BAR), found('regular-bullish', BAR - 1000)] };
-    expect(evaluate(alert(divergence), obs, NOW).fire?.key).toBe(`div:regular-bullish:${String(BAR)}`);
+  it('fires two kinds confirmed on the same bar on consecutive calls', () => {
+    const pair = seen(next, found('regular-bearish', BAR));
+    const out = run(alert(both), [seen(), pair, pair, pair]);
+    expect(out.keys).toEqual([`div:regular-bullish:${String(BAR)}`, `div:regular-bearish:${String(BAR)}`]);
+  });
+
+  it('fires the oldest unreported divergence first', () => {
+    const out = run(alert(divergence), [seen(), seen(next, old)]);
+    expect(out.keys).toEqual([`div:regular-bullish:${String(BAR - 900_000)}`]);
+  });
+
+  it('keeps 50 keys and never reports one older than it remembers', () => {
+    const many = seen(...Array.from({ length: 60 }, (_, i) => found('regular-bullish', i + 1)));
+    const out = run(alert(divergence), [many, many]);
+    expect(out.keys).toEqual([]);
+    expect(out.alert.eval.divergences).toHaveLength(50);
+    expect(out.alert.eval.divergences?.[0]).toBe('regular-bullish:11');
   });
 });
 
