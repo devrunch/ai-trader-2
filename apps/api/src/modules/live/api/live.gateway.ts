@@ -45,6 +45,11 @@ export class LiveGateway {
   /** Sends to one socket by id; used by live indicators, which are shared across sockets. */
   emitTo(socketId: string, event: string, payload: unknown): void { this.io?.sockets.sockets.get(socketId)?.emit(event, payload); }
 
+  /** Sends to this instance's sockets of one user. */
+  emitToUser(userId: string, event: string, payload: unknown): void {
+    for (const socketId of this.users.get(userId) ?? []) this.emitTo(socketId, event, payload);
+  }
+
   async close(): Promise<void> {
     for (const timer of this.sessions.values()) clearInterval(timer);
     this.sessions.clear();

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import type { Server as HttpServer } from 'node:http';
 import type { Redis } from 'ioredis';
@@ -13,17 +13,20 @@ import { LiveGateway } from './api/live.gateway';
 import { LiveIndicators } from './application/live-indicators';
 import { LiveSubscriptions } from './application/live-subscriptions';
 import { LiveDepth } from './application/live-depth';
+import { LivePrices, UserPush } from './application/index';
 import { IndicatorService } from '../indicators/application/index';
 import { IndicatorsModule } from '../indicators/indicators.module';
 import { LiveDataAdapter } from './infrastructure/live-data.adapter';
 import { RedisLiveUpdateBus } from './infrastructure/redis-live-update-bus';
+import { RedisUserPush } from './infrastructure/redis-user-push';
 
 class LiveGatewayLifecycle {
-  constructor(private readonly host: HttpAdapterHost, private readonly gateway: LiveGateway) {}
+  constructor(private readonly host: HttpAdapterHost, private readonly gateway: LiveGateway, private readonly pushes: RedisUserPush) {}
   onModuleInit(): void {
     const server: unknown = this.host.httpAdapter.getHttpServer();
     if (!isHttpServer(server)) throw new Error('Nest HTTP server is unavailable');
     this.gateway.attach(server);
+    this.pushes.subscribe(({ userId, event, payload }) => { this.gateway.emitToUser(userId, event, payload); });
   }
   async onModuleDestroy(): Promise<void> { await this.gateway.close(); }
 }
@@ -52,7 +55,15 @@ function isHttpServer(value: unknown): value is HttpServer {
         holder.gateway = new LiveGateway(currentUser, {}, streams, indicators, liveDepth);
         return holder.gateway;
       } },
-    { provide: LiveGatewayLifecycle, inject: [HttpAdapterHost, LiveGateway], useFactory: (host: HttpAdapterHost, gateway: LiveGateway) => new LiveGatewayLifecycle(host, gateway) },
+    { provide: LiveGatewayLifecycle, inject: [HttpAdapterHost, LiveGateway, RedisUserPush],
+      useFactory: (host: HttpAdapterHost, gateway: LiveGateway, pushes: RedisUserPush) => new LiveGatewayLifecycle(host, gateway, pushes) },
+    { provide: RedisUserPush, inject: [REDIS], useFactory: (redis: Redis) => new RedisUserPush(redis) },
+    { provide: UserPush, inject: [RedisUserPush], useFactory: (bus: RedisUserPush) => new UserPush(bus) },
+    { provide: LivePrices, inject: [LiveDataAdapter], useFactory: (data: LiveDataAdapter) => {
+      const logger = new Logger(LivePrices.name);
+      return new LivePrices(data, message => { logger.warn(message); });
+    } },
   ],
+  exports: [LivePrices, UserPush],
 })
 export class LiveModule {}

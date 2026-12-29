@@ -78,3 +78,28 @@ describe('LiveGateway depth channel', () => {
     await gateway.close();
   });
 });
+
+describe('LiveGateway per-user push', () => {
+  it('emits a pushed alert to every socket of that user only', async () => {
+    const server = createServer();
+    const current = vi.fn((session: string | undefined) => Promise.resolve({ id: session === 'other' ? 'user-2' : 'user-1', username: 'u', role: 'user' as const }));
+    const gateway = new LiveGateway({ execute: current });
+    gateway.attach(server);
+    await new Promise<void>(resolve => server.listen(0, resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing listening address');
+    const received: string[] = [];
+    const clients = await Promise.all(['mine', 'mine', 'other'].map(async (session, index) => {
+      const client = io(`http://127.0.0.1:${String(address.port)}`, { path: '/api/socket.io', transports: ['websocket'], extraHeaders: { cookie: `aitrader_session=${session}` }, reconnection: false });
+      client.on('alert', (payload: { title: string }) => { received.push(`${String(index)}:${payload.title}`); });
+      await new Promise<void>(resolve => client.once('connect', () => { resolve(); }));
+      return client;
+    }));
+    gateway.emitToUser('user-1', 'alert', { title: 'hit' });
+    // A round trip on every socket flushes anything emitted before it.
+    await Promise.all(clients.map(client => client.timeout(2000).emitWithAck('time')));
+    expect(received.sort()).toEqual(['0:hit', '1:hit']);
+    for (const client of clients) client.disconnect();
+    await gateway.close();
+  });
+});
