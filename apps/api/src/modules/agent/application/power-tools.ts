@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { AlertCreateSchema, type AgentAction, type DeskTask, CalendarQuerySchema, PAPER_PRODUCTS, TaskTriggerSchema, UNIVERSES, WATCH_MARKETS, type AlertCreate, type CalendarQuery, type SentimentTrend, type TaskTrigger } from '@aitrader/contracts';
+import { AlertConditionSchema, UserAlertCreateSchema, type AgentAction, type DeskTask, CalendarQuerySchema, PAPER_PRODUCTS, TaskTriggerSchema, UNIVERSES, WATCH_MARKETS, type CalendarQuery, type SentimentTrend, type TaskTrigger, type UserAlertCreate } from '@aitrader/contracts';
 import { ValidationError } from '../../../shared/errors';
 import { autoTradeBlocks } from '../domain/auto-trade';
 import { calculate, CalcError } from '../domain/calculator';
@@ -122,9 +122,14 @@ function deskFor(option: z.infer<typeof DeskOption>, fallback: string | undefine
 /** A universe-only move watch has no symbol at creation; each fire replaces this with the biggest mover. */
 const MOVE_DESK_PLACEHOLDER = 'NSE:NIFTY';
 
+export interface AlertDesk { create(userId: string, input: UserAlertCreate): Promise<unknown> }
+
+/** The alerts module's input, tolerant of nested objects sent as JSON text. */
+const AlertInput = z.strictObject({ ...UserAlertCreateSchema.shape, condition: orJsonString(AlertConditionSchema),
+  channels: orJsonString(UserAlertCreateSchema.shape.channels.unwrap()).optional() }).transform((input): unknown => input).pipe(UserAlertCreateSchema);
+
 export interface TaskDesk {
   create(userId: string, threadId: string, input: { title: string; instruction: string; trigger: TaskTrigger; maxRuns?: number | undefined; expiresInDays?: number | undefined; desk?: DeskTask | null | undefined }): Promise<unknown>;
-  createAlert(userId: string, input: AlertCreate): Promise<unknown>;
   list(userId: string): Promise<unknown>;
   setState(userId: string, id: string, state: 'cancelled'): Promise<unknown>;
 }
@@ -137,7 +142,7 @@ async function withSay(pending: Promise<unknown>): Promise<unknown> {
   return typeof result === 'object' && result !== null ? { ...result, say: PLAIN_PROMISE } : result;
 }
 
-export function buildTaskTools(tasks: TaskDesk, deps: GuardDeps): Array<GuardedTool<unknown, unknown>> {
+export function buildTaskTools(tasks: TaskDesk, alerts: AlertDesk, deps: GuardDeps): Array<GuardedTool<unknown, unknown>> {
   return [
     guardedTool({ name: 'scheduleTask',
       description: 'Run an instruction later in the background: on a cron schedule (at most every 5 minutes, Asia/Kolkata by default) or when a price or indicator crosses a value. '
@@ -148,10 +153,17 @@ export function buildTaskTools(tasks: TaskDesk, deps: GuardDeps): Array<GuardedT
         maxRuns: z.number().int().min(1).max(500).optional(), expiresInDays: z.number().int().min(1).max(30).optional() }),
       run: (input, ctx) => withSay(tasks.create(ctx.userId, ctx.conversationId, input)) }, deps),
     guardedTool({ name: 'createAlert',
-      description: 'Set a plain alert for the user: a notification when a price or indicator condition crosses, with no assistant run. '
-        + 'Prefer this over scheduleTask when the user only wants to be told ("alert me when NIFTY goes above 24,500"). repeat: every crossing for 30 days.',
-      input: z.strictObject({ trigger: orJsonString(AlertCreateSchema.shape.trigger), repeat: z.boolean().default(false), note: z.string().max(200).optional() }),
-      run: (input, ctx) => withSay(tasks.createAlert(ctx.userId, input)) }, deps),
+      description: 'Set an alert for the user: a notification when a condition is met, with no assistant run. '
+        + 'Prefer this over scheduleTask when the user only wants to be told ("alert me when NIFTY goes above 24,500"). condition.kind and its fields: '
+        + 'price-cross {symbol, direction: up|down|either, level}; price-range {symbol, mode: enters|exits, low, high}; price-move {symbol, percent, direction, minutes 1-240}; '
+        + 'indicator-value {symbol, interval, indicator: {id, inputs}, plot?, direction, value}; indicator-plots {symbol, interval, indicator, plot, otherPlot, direction}; '
+        + 'price-indicator {symbol, interval, indicator, plot?, direction}; '
+        + 'macd-divergence {symbol, interval, kinds: regular-bullish|regular-bearish|hidden-bullish|hidden-bearish, optional macd, oscillator, pivotLeft, pivotRight, minBars, maxBars}; '
+        + 'news {markets, symbols, keywords, minImpact, minSentiment?, minSources?}; event {countries, title?, minImpact: High|Medium|Low, afterMinutes, minSurprise?, minSurpriseZ?}. '
+        + 'frequency: once (default), once-per-bar, once-per-bar-close or every-time; the per-bar ones need condition.interval; macd-divergence, news and event take only once or every-time. '
+        + 'expiry: 1d, 7d, 30d (default), 90d or 1y. note: at most 300 characters. channels: {sound (default true), email (default false)}.',
+      input: AlertInput,
+      run: (input, ctx) => withSay(alerts.create(ctx.userId, input)) }, deps),
     guardedTool({ name: 'watchNews',
       description: 'Watch the news in the background and wake yourself when a matching headline arrives, then decide whether it is worth telling the user. '
         + 'Use for "watch INR news with high impact" or "tell me when something moves crude". markets: forex, india, us, commodities, crypto or all; optional symbols and keywords; minImpact high, medium or low; optional minSentiment (0-1: only stories whose sentiment is at least that strong either way) and minSources (only when that many different outlets report the same story, e.g. 3). '
@@ -192,7 +204,7 @@ export function buildTaskTools(tasks: TaskDesk, deps: GuardDeps): Array<GuardedT
         const trigger = { kind: 'move' as const, ...rest };
         return withSay(tasks.create(ctx.userId, ctx.conversationId, { title: describeWatch(trigger), instruction, trigger, maxRuns, expiresInDays, desk: deskFor(desk, rest.symbols[0] ?? MOVE_DESK_PLACEHOLDER) }));
       } }, deps),
-    guardedTool({ name: 'listTasks', description: 'The user\'s background tasks and alerts with their state, runs and next run.',
+    guardedTool({ name: 'listTasks', description: 'The user\'s background tasks with their state, runs and next run. Alerts made with createAlert are not listed here.',
       input: z.looseObject({}), run: (_input, ctx) => tasks.list(ctx.userId) }, deps),
     guardedTool({ name: 'cancelTask', description: 'Cancel one of the user\'s background tasks by id.',
       input: z.strictObject({ taskId: z.uuid() }), run: (input, ctx) => tasks.setState(ctx.userId, input.taskId, 'cancelled') }, deps),

@@ -19,7 +19,7 @@ const deps = { limiter: { take: () => Promise.resolve(true) }, audit: () => unde
 /** Builders only read their ports when a tool runs, so an empty port is enough to get the definitions. */
 const port: never = new Proxy({}, { get: () => () => undefined }) as never;
 const definitions = [...buildReadTools(port, deps), ...buildIndicatorTools(port, deps), ...buildActionTools(port, deps), ...buildCalcTool(deps), ...buildTradePlanTools(port, deps),
-  ...buildSkillTools(port, deps), ...buildPaperTools(port, deps), ...buildTaskTools(port, deps), ...buildNewsTools(port, deps), ...buildWatchlistTools(port, deps), ...buildMemoryTools(port, deps),
+  ...buildSkillTools(port, deps), ...buildPaperTools(port, deps), ...buildTaskTools(port, port, deps), ...buildNewsTools(port, deps), ...buildWatchlistTools(port, deps), ...buildMemoryTools(port, deps),
   ...buildCalendarTools(port, deps), ...buildResearchTools(port, deps), ...buildEventScorecardTools(port, deps), ...buildMarketStatusTools(deps), ...buildDepthTools(port, deps),
   ...buildFundamentalsTools(port, deps), ...buildUniverseTools(port, deps), ...buildScreenerTools(port, [], port, deps), ...buildBacktestTools(port, deps), ...buildDeskTools(port, deps),
   ...buildLoadTools(new ToolLoader(), deps)];

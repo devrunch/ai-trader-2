@@ -21,6 +21,7 @@ Owner rule (2026-11-10): build everything that can be built now; anything that c
 | T13 | **Closing-auction calendar change on 2026-12-07** (auction moves to 15:30–15:40) | That date; the 15:50 data report flags any drift | P3-7 |
 | T14 | **Plan replay lands in the track record:** `plan-backfill` at 05:40 IST records the 13 XAUUSD desk trades (replay of 19 Oct–27 Nov), then `plan-grading` scores them; check `/api/v1/admin/track-record` | The 2026-12-01 05:40 IST run | self-improvement |
 | T15 | **Database slowdowns under market-hours load** (3 Dec 09:19-09:32 IST then a restart; 4 Dec 14:23-15:21 IST): read Admin, Logs for `Candle storage unavailable: <reason>` and `database connections exhausted`, then fix the cause (pool size, Postgres memory, or the slow query) | The next NSE session after 6 Dec; the reasons are logged since `596ae69` | ops |
+| T16 | **Alerts end to end (ALERTS phase 1):** a price alert firing live on an NSE symbol (toast, sound, desktop notification, email), a % move on a delayed US symbol, a MACD divergence alert on a closed bar, and the late-banner after stopping the minute job | NSE and US market hours; a signed-in browser | ALERTS-1 |
 
 ## Known bugs (found in the UI review, 2026-11-10)
 
@@ -53,6 +54,11 @@ Live on Coolify (Novam server) at https://ai-trader.app.outlfy.com; the EC2 box 
 | Phase 9 | News impact tagging | |
 | Market data | History for continuous futures (`NSE:NIFTY1!`, `MCX:GOLD1!`, ...) | `fill-history.ts` refuses `1!` ("P2-8"); the desk time machine sees only bars the live feed stored, which stop in October. A NIFTY1! replay (2026-12-01) saw one stale session for every date; the desk now stops on bars over 3 days old. Replay indices (`NSE:NIFTY`) until this is built |
 | Agent | Self-improvement part 4: loss notes become a *proposed* prompt version the owner approves | Needs a draft state in the prompt registry and Admin wording agreed with the owner first |
+| Alerts | FCM push to phones (ALERTS Task 17) | Owner skipped for now (2026-12-30); needs a Firebase project and key |
+| Alerts | Readiness and the periodic tick reload assume one API instance | With two, the instance not running the minute job reports `user-alerts` down; prod runs one |
+| Live | `LiveSubscriptions` acquires a lease per subscription but releases once per instrument | `md:subs` refcount leaks until restart when two subscriptions share an instrument (found in ALERTS Task 8) |
+| Agent | The assistant's move watcher misses moves on delayed US data | User alerts measure from the newest bar since ALERTS-1; the agent watcher still uses the clock |
+| Alerts | Deferred review minors | Listed in `docs/tasks/ALERTS-1.result.md` |
 | Tests | `chat.spec.tsx` Pine apply test flakes under `check:fast` (API and web tests in parallel) | Passes alone; already at a 4 s wait, so look at worker contention, not the timeout |
 
 Removed by owner 2026-11-12:

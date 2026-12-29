@@ -13,3 +13,11 @@ export class UnknownIndicatorError extends Error {
     this.name = 'UnknownIndicatorError';
   }
 }
+
+export class InvalidDivergenceInputError extends Error {
+  readonly code = 'VALIDATION_FAILED' as const;
+  constructor(reason: string) {
+    super(`Divergence input: ${reason}`);
+    this.name = 'InvalidDivergenceInputError';
+  }
+}

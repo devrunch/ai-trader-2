@@ -5,6 +5,8 @@ export interface MinuteBar { time: number; open: number; high: number; low: numb
 
 /** Look-back so a reference minute before a weekend or holiday still finds its last close. */
 const LOOKBACK_MS = 4 * 86_400_000;
+/** Longer than the slowest feed's delay: older bars are not a current move. */
+const MAX_LAG_MS = 20 * MINUTE_MS;
 
 /** Stored 1-minute bars for many instruments in one query; never calls a vendor. */
 export class MinuteBars {
@@ -18,16 +20,22 @@ export class MinuteBars {
     return out;
   }
 
-  /** Percent change from the close of the minute `minutes` ago (or the last bar before it) to the newest stored minute; null without bars. */
-  async changePct(symbols: string[], minutes: number, now: number): Promise<Map<string, number | null>> {
-    const ref = minuteStart(now) - minutes * MINUTE_MS;
+  /**
+   * Percent change from the close of the minute `minutes` ago (or the last bar before it) to the newest stored minute; null without bars.
+   * `fromNewest` counts the minutes back from that newest bar, for feeds that run behind the clock.
+   */
+  async changePct(symbols: string[], minutes: number, now: number, opts: { fromNewest?: boolean } = {}): Promise<Map<string, number | null>> {
+    const span = minutes * MINUTE_MS;
+    const ref = minuteStart(now) - span;
     const rows = await this.window(symbols, ref - LOOKBACK_MS, minuteStart(now) + MINUTE_MS);
     const out = new Map<string, number | null>();
     for (const id of new Set(symbols)) {
       const bars = rows.get(id) ?? [];
       const latest = bars.at(-1);
-      const base = bars.findLast(b => b.time <= ref);
-      out.set(id, latest && base && latest.time > base.time ? percentChange(base.close, latest.close) : null);
+      const lagging = opts.fromNewest === true && latest !== undefined && minuteStart(now) - latest.time > MAX_LAG_MS;
+      const from = opts.fromNewest === true && latest ? latest.time - span : ref;
+      const base = bars.findLast(b => b.time <= from);
+      out.set(id, !lagging && latest && base && latest.time > base.time ? percentChange(base.close, latest.close) : null);
     }
     return out;
   }

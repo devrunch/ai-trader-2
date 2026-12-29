@@ -28,7 +28,7 @@ export const ThreadSummarySchema = z.strictObject({ id: z.uuid(), title: z.strin
 export const ThreadRenameRequestSchema = z.strictObject({ title: z.string().trim().min(1).max(120) });
 
 /** Changes the assistant may propose to the user's workspace (FR-AG-17). Each one waits for the user; none touches orders. */
-const SymbolId = z.string().regex(/^[A-Z0-9_]+:[A-Z0-9_&.!-]+$/);
+export const SymbolId = z.string().regex(/^[A-Z0-9_]+:[A-Z0-9_&.!-]+$/);
 /** What the assistant wants drawn; the server computes the geometry from real bars (FR-AG-6). */
 export const DrawingIntentSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('levels'), symbol: SymbolId, interval: z.enum(INTERVALS), bars: z.number().int().min(50).max(1000).default(300), count: z.number().int().min(1).max(6).default(3) }),
@@ -105,24 +105,26 @@ export type TrackRecordDto = z.infer<typeof TrackRecordSchema>;
 export const ActionApplyRequestSchema = z.strictObject({ action: AgentActionSchema.optional() });
 
 export const WATCH_MARKETS = ['forex', 'india', 'us', 'commodities', 'crypto', 'all'] as const;
+/** Fires once per matching headline (each headline id at most once). Empty symbols and keywords match any headline in the markets. */
+export const NewsWatchSchema = z.strictObject({ kind: z.literal('news'), markets: z.array(z.enum(WATCH_MARKETS)).min(1).max(6).default(['all']), symbols: z.array(SymbolId).max(10).default([]),
+  keywords: z.array(z.string().trim().min(2).max(40)).max(10).default([]), minImpact: z.enum(NEWS_IMPACTS).default('medium'),
+  /** Fire only when the sentiment is at least this strong either way (0..1), and/or when this many distinct sources report the story. */
+  minSentiment: z.number().min(0).max(1).optional(), minSources: z.number().int().min(2).max(20).optional() });
+/** Fires once per matching calendar event, `afterMinutes` after its release so the market's reaction is visible. */
+export const EventWatchSchema = z.strictObject({ kind: z.literal('event'), countries: z.array(z.string().regex(/^[A-Z]{3}$/)).max(5).default([]), title: z.string().trim().min(2).max(80).optional(),
+  minImpact: z.enum(['High', 'Medium', 'Low']).default('High'), afterMinutes: z.number().int().min(0).max(120).default(5),
+  /** Fire only when the released value surprises: |actual - forecast| >= minSurprise (event units) or the surprise is >= minSurpriseZ standard deviations. Either may be set. */
+  minSurprise: z.number().positive().optional(), minSurpriseZ: z.number().positive().optional(),
+  /** Wake this many minutes before a matching event to write a brief that states both branches (above and below forecast). */
+  briefMinutes: z.number().int().min(5).max(1440).optional() });
 /** When a background task wakes the assistant: on a schedule, when a price or indicator condition becomes true, on a matching headline, or after a calendar release. */
 export const TaskTriggerSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('schedule'), cron: z.string().min(9).max(60), tz: z.string().max(40).default('Asia/Kolkata') }),
   z.strictObject({ kind: z.literal('price'), symbol: SymbolId, op: z.enum(['above', 'below']), value: z.number().positive() }),
   z.strictObject({ kind: z.literal('indicator'), symbol: SymbolId, interval: z.enum(INTERVALS), indicatorId: z.string().regex(/^[a-z][a-z0-9]{0,39}$/),
     inputs: IndicatorInputValuesSchema.default({}), plot: z.string().max(40).optional(), op: z.enum(['above', 'below']), value: z.number() }),
-  /** Fires once per matching headline (each headline id at most once). Empty symbols and keywords match any headline in the markets. */
-  z.strictObject({ kind: z.literal('news'), markets: z.array(z.enum(WATCH_MARKETS)).min(1).max(6).default(['all']), symbols: z.array(SymbolId).max(10).default([]),
-    keywords: z.array(z.string().trim().min(2).max(40)).max(10).default([]), minImpact: z.enum(NEWS_IMPACTS).default('medium'),
-    /** Fire only when the sentiment is at least this strong either way (0..1), and/or when this many distinct sources report the story. */
-    minSentiment: z.number().min(0).max(1).optional(), minSources: z.number().int().min(2).max(20).optional() }),
-  /** Fires once per matching calendar event, `afterMinutes` after its release so the market's reaction is visible. */
-  z.strictObject({ kind: z.literal('event'), countries: z.array(z.string().regex(/^[A-Z]{3}$/)).max(5).default([]), title: z.string().trim().min(2).max(80).optional(),
-    minImpact: z.enum(['High', 'Medium', 'Low']).default('High'), afterMinutes: z.number().int().min(0).max(120).default(5),
-    /** Fire only when the released value surprises: |actual - forecast| >= minSurprise (event units) or the surprise is >= minSurpriseZ standard deviations. Either may be set. */
-    minSurprise: z.number().positive().optional(), minSurpriseZ: z.number().positive().optional(),
-    /** Wake this many minutes before a matching event to write a brief that states both branches (above and below forecast). */
-    briefMinutes: z.number().int().min(5).max(1440).optional() }),
+  NewsWatchSchema,
+  EventWatchSchema,
   /** A sharp move: any listed instrument (or any member of the universe) changing by at least minPct within the last `minutes`; one report per instrument per hour. */
   z.strictObject({ kind: z.literal('move'), symbols: z.array(SymbolId).max(20).default([]), universe: z.enum(UNIVERSES).optional(), minutes: z.number().int().min(1).max(240).default(15),
     minPct: z.number().positive().max(100), direction: z.enum(['up', 'down', 'either']).default('either') }),
@@ -141,12 +143,6 @@ export type TaskOutcome = (typeof TASK_OUTCOMES)[number];
 export const TASK_STATES = ['active', 'paused', 'done', 'cancelled', 'expired'] as const;
 /** agent: a fire runs the assistant in the task's thread. notify: a user alert; a fire only notifies. */
 export const TASK_MODES = ['agent', 'notify'] as const;
-/** A user alert: a price or indicator condition, once or on every crossing. */
-export const AlertCreateSchema = z.strictObject({
-  trigger: TaskTriggerSchema.refine(t => t.kind !== 'schedule', { message: 'alerts need a condition, not a schedule' }),
-  repeat: z.boolean().default(false), note: z.string().trim().max(200).optional(),
-});
-export type AlertCreate = z.infer<typeof AlertCreateSchema>;
 export const AgentTaskSchema = z.strictObject({
   id: z.uuid(), threadId: z.uuid().nullable(), mode: z.enum(TASK_MODES), title: z.string(), instruction: z.string(), trigger: TaskTriggerSchema, state: z.enum(TASK_STATES),
   runs: z.number().int().nonnegative(), maxRuns: z.number().int().positive(), lastRunAt: z.string().nullable(), nextRunAt: z.string().nullable(),

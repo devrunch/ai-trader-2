@@ -22,6 +22,8 @@ import { ResearchService } from '../research/application/index';
 import { ResearchModule } from '../research/research.module';
 import { EconomicCalendar } from '../calendar/application/index';
 import { BacktestRunner, Strategies } from '../strategies/application/index';
+import { UserAlerts } from '../user-alerts/application/index';
+import { UserAlertsModule } from '../user-alerts/user-alerts.module';
 import { StrategiesModule } from '../strategies/strategies.module';
 import { buildBacktestTools } from './application/backtest-tools';
 import { buildDepthTools } from './application/depth-tools';
@@ -142,7 +144,7 @@ const toolLimit = (key: string): [number, number] => (key.startsWith('agent:conv
 
 interface ToolServices {
   quote: GetQuote; market: MarketDataService; search: SearchInstruments; portfolio: ReadPortfolio; indicators: IndicatorService; cards: ActionCards;
-  dataTools: DataTools; trader: AgentTrader; runs: BackgroundRuns; place: PlaceOrder; cancel: CancelOrder; prompts: PromptRegistry; tasks: AgentTasks; news: NewsService; watchlist: Watchlists; memory: AgentMemory; profile: AgentProfileService; toolLog: TurnToolLog; calendar: EconomicCalendar; runner: BacktestRunner; strategies: Strategies; desk: TradingDesk; gaps: DataGaps; plans: PlanTracker; track: PlanTrackRecord;
+  dataTools: DataTools; trader: AgentTrader; runs: BackgroundRuns; place: PlaceOrder; cancel: CancelOrder; prompts: PromptRegistry; tasks: AgentTasks; alerts: UserAlerts; news: NewsService; watchlist: Watchlists; memory: AgentMemory; profile: AgentProfileService; toolLog: TurnToolLog; calendar: EconomicCalendar; runner: BacktestRunner; strategies: Strategies; desk: TradingDesk; gaps: DataGaps; plans: PlanTracker; track: PlanTrackRecord;
 }
 
 /** No AGENT_MODEL: the assistant is off and says so. A bad model setting fails at boot, naming the .env key. */
@@ -164,7 +166,7 @@ function createRunner(config: AppConfig, services: ToolServices, limiter: Window
     calibrate: (stated: number) => services.track.calibrate(stated) };
   const loader = new ToolLoader();
   const all = [...buildReadTools(services, deps), ...buildIndicatorTools(services.indicators, deps), ...buildActionTools(services.cards, deps),
-    ...buildCalcTool(deps), ...buildTradePlanTools(planDeps, deps), ...buildSkillTools(services.prompts, deps), ...buildPaperTools(services.trader, deps, { runs: services.runs, propose: (userId, action) => services.cards.propose(userId, action) }), ...buildTaskTools(services.tasks, deps), ...buildNewsTools(services.news, deps), ...buildWatchlistTools(services.watchlist, deps), ...buildMemoryTools(services.memory, deps), ...buildProfileTools(services.profile, deps), ...buildCalendarTools(services.calendar, deps), ...buildTrackRecordTools(services.track, deps),
+    ...buildCalcTool(deps), ...buildTradePlanTools(planDeps, deps), ...buildSkillTools(services.prompts, deps), ...buildPaperTools(services.trader, deps, { runs: services.runs, propose: (userId, action) => services.cards.propose(userId, action) }), ...buildTaskTools(services.tasks, services.alerts, deps), ...buildNewsTools(services.news, deps), ...buildWatchlistTools(services.watchlist, deps), ...buildMemoryTools(services.memory, deps), ...buildProfileTools(services.profile, deps), ...buildCalendarTools(services.calendar, deps), ...buildTrackRecordTools(services.track, deps),
     ...services.dataTools(deps), ...buildBacktestTools({ runner: services.runner, strategies: services.strategies }, deps,
       (ctx, note) => { services.runs.noteBacktest(ctx.conversationId, note); }),
     ...buildDeskTools({ ...planDeps, run: (userId, request, signal) => services.desk.run(userId, request, signal) }, deps)];
@@ -191,7 +193,7 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
 }
 
 @Module({
-  imports: [AuthModule, InstrumentsModule, MarketDataModule, PaperTradingModule, IndicatorsModule, PineScriptsModule, NewsModule, ResearchModule, NotificationsModule, WatchlistsModule, CalendarModule, StrategiesModule, FundamentalsModule, UniversesModule, ScreenerModule, OptionsModule],
+  imports: [AuthModule, InstrumentsModule, MarketDataModule, PaperTradingModule, IndicatorsModule, PineScriptsModule, NewsModule, ResearchModule, NotificationsModule, WatchlistsModule, CalendarModule, StrategiesModule, FundamentalsModule, UniversesModule, ScreenerModule, OptionsModule, UserAlertsModule],
   controllers: [DataGapsController, OpsDataGapsController, TrackRecordController, OpsTrackRecordController, SmokeController, AssistantPrefsController, WhatToWatchController, PromptsController, ChatController, ActionsController, TasksController, MemoryController, ProfileController, TradesController, DeskController, AgentQueueController],
   providers: [
     { provide: PromptRegistry, inject: [DB], useFactory: (db: Database) => new PromptRegistry(new DrizzlePromptStore(db), new FilePromptDefaults()) },
@@ -244,10 +246,10 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
         ...buildOptionsTools(options, deps),
         ...buildUniverseTools(universes, deps),
         ...buildScreenerTools(scans, listPresets(), tasks, deps)] },
-    { provide: RUNNER, inject: [APP_CONFIG, GetQuote, MarketDataService, SearchInstruments, ReadPortfolio, IndicatorService, ActionCards, PlaceOrder, CancelOrder, PromptRegistry, AgentTasks, NewsService, Watchlists, AgentMemory, AgentProfileService, TurnToolLog, EconomicCalendar, BacktestRunner, Strategies, LIMITER, AgentTrader, BackgroundRuns, DATA_TOOLS, TradingDesk, DataGaps, PlanTracker, PlanTrackRecord],
+    { provide: RUNNER, inject: [APP_CONFIG, GetQuote, MarketDataService, SearchInstruments, ReadPortfolio, IndicatorService, ActionCards, PlaceOrder, CancelOrder, PromptRegistry, AgentTasks, NewsService, Watchlists, AgentMemory, AgentProfileService, TurnToolLog, EconomicCalendar, BacktestRunner, Strategies, LIMITER, AgentTrader, BackgroundRuns, DATA_TOOLS, TradingDesk, DataGaps, PlanTracker, PlanTrackRecord, UserAlerts],
       useFactory: (config: AppConfig, quote: GetQuote, market: MarketDataService, search: SearchInstruments, portfolio: ReadPortfolio, indicators: IndicatorService,
-        cards: ActionCards, place: PlaceOrder, cancel: CancelOrder, prompts: PromptRegistry, tasks: AgentTasks, news: NewsService, watchlist: Watchlists, memory: AgentMemory, profile: AgentProfileService, toolLog: TurnToolLog, calendar: EconomicCalendar, runner: BacktestRunner, strategies: Strategies, limiter: WindowLimiter, trader: AgentTrader, runs: BackgroundRuns, dataTools: DataTools, desk: TradingDesk, gaps: DataGaps, plans: PlanTracker, track: PlanTrackRecord) =>
-        createRunner(config, { quote, market, search, portfolio, indicators, cards, dataTools, trader, runs, place, cancel, prompts, tasks, news, watchlist, memory, profile, toolLog, calendar, runner, strategies, desk, gaps, plans, track }, limiter) },
+        cards: ActionCards, place: PlaceOrder, cancel: CancelOrder, prompts: PromptRegistry, tasks: AgentTasks, news: NewsService, watchlist: Watchlists, memory: AgentMemory, profile: AgentProfileService, toolLog: TurnToolLog, calendar: EconomicCalendar, runner: BacktestRunner, strategies: Strategies, limiter: WindowLimiter, trader: AgentTrader, runs: BackgroundRuns, dataTools: DataTools, desk: TradingDesk, gaps: DataGaps, plans: PlanTracker, track: PlanTrackRecord, alerts: UserAlerts) =>
+        createRunner(config, { quote, market, search, portfolio, indicators, cards, dataTools, trader, runs, place, cancel, prompts, tasks, alerts, news, watchlist, memory, profile, toolLog, calendar, runner, strategies, desk, gaps, plans, track }, limiter) },
     { provide: PlanTracker, inject: [DB, MarketDataService], useFactory: (db: Database, market: MarketDataService) => new PlanTracker(new DrizzlePlanOutcomeStore(db), {
         latest: async (symbol, interval, limit, before) => (await market.bars(symbol, interval, { before }, limit)).bars.slice().sort((a, b) => a.time - b.time),
         since: async (symbol, interval, from) => (await market.bars(symbol, interval, { since: from }, 1000)).bars.filter(b => b.time >= from).sort((a, b) => a.time - b.time),
@@ -306,13 +308,13 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
             .map(e => ({ title: e.title, country: e.country, at: e.at, impact: e.impact, forecast: e.forecast, previous: e.previous, moves: e.moves })); },
         }, { draft: (system, prompt) => (model ? model.generate({ role: 'macro', system, prompt, schema: WatchDraftSchema }, AbortSignal.timeout(90_000)).then(r => r.data)
           : Promise.reject(new UnavailableError('What to watch is off: set DESK_MODEL or AGENT_MODEL'))) },
-        { create: async (userId, input) => tasks.create(userId, await ensureTaskThread(db, userId), input, 'agent') }, { now: Date.now, id: randomUUID });
+        { create: async (userId, input) => tasks.create(userId, await ensureTaskThread(db, userId), input) }, { now: Date.now, id: randomUUID });
       } },
     { provide: ReleaseWatch, inject: [EconomicCalendar, Watchlists, AgentTasks, DB],
       useFactory: (calendar: EconomicCalendar, watchlist: Watchlists, tasks: AgentTasks, db: Database) => new ReleaseWatch({
         symbols: async userId => [...(await watchlist.get(userId)).items, 'NSE:NIFTY', 'FX:USDINR'],
         events: async () => (await calendar.list({ days: 1, impact: 'High' })).map(e => ({ title: e.title, country: e.country, at: e.at })),
-      }, { titles: async userId => (await tasks.list(userId)).map(t => t.title), create: async (userId, input) => tasks.create(userId, await ensureTaskThread(db, userId), input, 'agent') }, Date.now) },
+      }, { titles: async userId => (await tasks.list(userId)).map(t => t.title), create: async (userId, input) => tasks.create(userId, await ensureTaskThread(db, userId), input) }, Date.now) },
     { provide: WhatToWatchJob, inject: [JobScheduler, WhatToWatch, ReleaseWatch, DB],
       useFactory: (scheduler: JobScheduler, watch: WhatToWatch, releases: ReleaseWatch, db: Database) => new WhatToWatchJob(scheduler, watch, releases, async () => (await db.select({ id: usersTable.id }).from(usersTable)).map(u => u.id)) },
     { provide: AgentTaskJob, inject: [JobScheduler, AgentTasks, AgentRunQueue, Notifications],

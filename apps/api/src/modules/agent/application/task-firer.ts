@@ -6,7 +6,7 @@ import type { BackgroundRuns } from './agent-trader';
 import type { ChatService, WindowLimiter } from './chat-service';
 import type { DeskTaskRunner } from './desk-task';
 
-interface Notify { notify(n: { userId: string; kind: 'task'; title: string; body?: string | null; link?: { threadId?: string; symbol?: string }; email?: boolean }): Promise<void> }
+interface Notify { notify(n: { userId: string; kind: 'task'; title: string; body?: string | null; link?: { threadId?: string; symbol?: string }; email?: boolean }): Promise<unknown> }
 export interface WatchLimits { limiter: WindowLimiter; dailyRuns: number; now: () => number }
 
 const logger = new Logger('TaskFirer');

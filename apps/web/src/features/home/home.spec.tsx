@@ -22,6 +22,7 @@ const server = setupServer(
   http.get('/api/v1/paper/accounts', () => HttpResponse.json({ accounts: [
     { id: 'a', currency: 'INR', initialCash: 1e6, cash: 1e6, usedMargin: 0, available: 998_663, realisedPnl: -52, charges: 3 }] })),
   http.get('/api/v1/agent/tasks', () => HttpResponse.json([])),
+  http.get('/api/v1/alerts', () => HttpResponse.json({ items: [], counts: { active: 0, paused: 0, fired: 0, expired: 0 }, evaluatorStale: false, tickSymbolsPerUser: 10 })),
   http.get('/api/v1/what-to-watch', () => HttpResponse.json({ list: null, canRefreshAt: null })),
   http.post('/api/v1/what-to-watch/refresh', () => { briefs++; return HttpResponse.json({ list: watchList(null), canRefreshAt: null }); }),
   http.post('/api/v1/what-to-watch/items/:id/follow', () => { follows++; return HttpResponse.json({ list: watchList('task-1'), canRefreshAt: null }); }),
@@ -63,6 +64,19 @@ it('writes What to watch on request, shows the reason and the track record, and 
   expect(await screen.findByText(/Watching RELIANCE above 1,350/)).toBeDefined();
   expect(briefs).toBe(1);
   expect(follows).toBe(1);
+});
+
+it('shows user alerts on Home', async () => {
+  const alert = (n: number, title: string, state: string) => ({ id: `00000000-0000-4000-8000-00000000000${String(n)}`, title,
+    condition: { kind: 'price-cross', symbol: 'NSE:INFY', direction: 'up', level: 1500 }, frequency: 'once', expiry: '30d', note: null, channels: { sound: true, email: false },
+    state, path: 'tick', waiting: false, lastError: null, fireCount: 0, lastFiredAt: null, expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z', overCap: false });
+  server.use(http.get('/api/v1/alerts', () => HttpResponse.json({ items: [alert(1, 'INFY crosses 1500', 'active'), alert(2, 'held back', 'paused')],
+    counts: { active: 1, paused: 1, fired: 0, expired: 0 }, evaluatorStale: false, tickSymbolsPerUser: 10 })));
+  await renderHome();
+  expect(await screen.findByText('INFY crosses 1500')).toBeDefined();
+  expect(screen.getByText('alert')).toBeDefined();
+  expect(screen.queryByText('held back')).toBeNull();
+  expect(screen.queryByText(/No alerts or background tasks/)).toBeNull();
 });
 
 it('shows the greeting, IST market status and quick actions', async () => {

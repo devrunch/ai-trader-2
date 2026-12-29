@@ -69,16 +69,6 @@ describe('AgentTasks', () => {
     expect(await tasks.setState('u1', daily.id, 'cancelled')).toMatchObject({ state: 'cancelled' });
     await expect(tasks.setState('u1', daily.id, 'active')).rejects.toMatchObject({ code: 'CONFLICT' });
   });
-
-  it('a user alert is a notify task with no thread, named from its condition, repeating on every fresh crossing', async () => {
-    const { tasks, advance } = setup([1490, 1505, 1495, 1502]);
-    const alert = await tasks.createAlert('u1', { trigger: { kind: 'price', symbol: 'NSE:INFY', op: 'above', value: 1500 }, repeat: true, note: 'check volume' });
-    expect(alert).toMatchObject({ mode: 'notify', threadId: null, title: 'NSE:INFY above 1,500', instruction: 'check volume', maxRuns: 500, state: 'active' });
-    const fire = vi.fn().mockResolvedValue({ error: null, outcome: 'ran' });
-    for (let i = 0; i < 3; i++) { advance(); await tasks.runDue(inline(fire), new AbortController().signal); }
-    expect(fire).toHaveBeenCalledTimes(2);
-    expect(fire.mock.calls[0]?.[0]).toMatchObject({ mode: 'notify', runs: 0 });
-  });
 });
 
 
@@ -129,13 +119,6 @@ describe('AgentTasks watches', () => {
     clock.now = release + 6 * 60_000;
     expect(await tasks.runDue(inline(fire), signal)).toBe(0);
   });
-
-  it('a news alert is a notify task named in plain words, with no condition read', async () => {
-    const { tasks, reader } = watching({ now: t0 }, { news: [], events: [] });
-    const alert = await tasks.createAlert('u1', { trigger: { kind: 'news', markets: ['forex'], symbols: [], keywords: [], minImpact: 'high' }, repeat: true });
-    expect(alert).toMatchObject({ mode: 'notify', title: 'News: forex (high+)', maxRuns: 500, conditionNow: null });
-    expect(reader.news).not.toHaveBeenCalled();
-  });
 });
 
 describe('AgentTasks auto-trade', () => {
@@ -149,13 +132,14 @@ describe('AgentTasks auto-trade', () => {
     expect(check.autoTrade).toBeNull();
   });
   it('is switched on and off by the owner for assistant tasks only, never for plain alerts', async () => {
-    const { tasks } = setup([]);
+    const { tasks, store } = setup([]);
     const agent = await tasks.create('u1', 'th1', breakout);
     expect(agent.autoTrade).toBeNull();
     expect(await tasks.setAutoTrade('u1', agent.id, limits)).toMatchObject({ autoTrade: limits });
     expect(await tasks.setAutoTrade('u1', agent.id, null)).toMatchObject({ autoTrade: null });
     await expect(tasks.setAutoTrade('u2', agent.id, limits)).rejects.toMatchObject({ code: 'NOT_FOUND' });
-    const alert = await tasks.createAlert('u1', { trigger: { kind: 'price', symbol: 'NSE:INFY', op: 'above', value: 1500 }, repeat: false });
+    const alert = { ...store.rows.get(agent.id) as AgentTask, id: 'plain', threadId: null, mode: 'notify' as const };
+    await store.create(alert);
     await expect(tasks.setAutoTrade('u1', alert.id, limits)).rejects.toMatchObject({ code: 'CONFLICT' });
   });
 });

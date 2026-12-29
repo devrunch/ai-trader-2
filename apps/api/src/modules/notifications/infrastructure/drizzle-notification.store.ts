@@ -1,12 +1,12 @@
 import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
-import { NotificationLinkSchema, type NotificationDto } from '@aitrader/contracts';
+import { NOTIFICATION_KINDS, NotificationLinkSchema, type NotificationDto } from '@aitrader/contracts';
 import { withTimeout } from '@aitrader/resilience';
 import { z } from 'zod';
 import type { Database } from '../../../shared/database';
 import { notifications } from '../../../shared/database/schema';
 import type { NewNotification, NotificationStore } from '../application/notifications';
 
-const Kind = z.enum(['task', 'fill', 'system']);
+const Kind = z.enum(NOTIFICATION_KINDS);
 
 export class DrizzleNotificationStore implements NotificationStore {
   constructor(private readonly db: Database) {}

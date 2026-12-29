@@ -10,6 +10,8 @@ export * from './live.js';
 export * from './indicator.js';
 export * from './paper.js';
 export * from './agent.js';
+export * from './alert.js';
+export * from './watch-match.js';
 export * from './agent-profile.js';
 export * from './news.js';
 export * from './watchlist.js';

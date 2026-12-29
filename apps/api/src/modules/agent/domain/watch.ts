@@ -1,4 +1,4 @@
-import { marketsFor, type EconomicEvent, type NewsItem, type NewsItemFull, type ScanResult, type TaskTrigger } from '@aitrader/contracts';
+import { matchesEvent, newsMatches, type EconomicEvent, type NewsItemFull, type ScanResult, type TaskTrigger } from '@aitrader/contracts';
 import { MAX_SEEN, type AgentTask, type Fresh } from './agent-task';
 import { branchInstruction, briefKey, figuresOf, specLine, surpriseText } from './event-brief';
 import type { MoveWatch } from './move-watch';
@@ -7,31 +7,9 @@ export type NewsWatch = Extract<TaskTrigger, { kind: 'news' }>;
 export type EventWatch = Extract<TaskTrigger, { kind: 'event' }>;
 type ScreenWatch = Extract<TaskTrigger, { kind: 'screen' }>;
 export type Watch = NewsWatch | EventWatch | ScreenWatch | MoveWatch;
-const NEWS_RANK: Readonly<Record<NewsItem['impact'], number>> = { high: 3, medium: 2, low: 1 };
-const EVENT_RANK: Readonly<Record<EconomicEvent['impact'], number>> = { High: 3, Medium: 2, Low: 1, Holiday: 0 };
-const EVENT_MAX_AGE_MS = 6 * 3_600_000;
 const MAX_LISTED = 5;
 
 export const isWatch = (trigger: TaskTrigger): trigger is Watch => trigger.kind === 'news' || trigger.kind === 'event' || trigger.kind === 'screen' || trigger.kind === 'move';
-
-/** The markets a headline touches: the ones stored with it, else read from the instruments it names and the asset classes it moves. */
-const marketsOf = (item: Pick<NewsItem, 'symbols' | 'moves'> & { markets?: string[] | undefined }): Set<string> => new Set([...(item.markets ?? []), ...marketsFor(item.symbols, item.moves)]);
-
-export function newsMatches(trigger: NewsWatch, item: NewsItemFull): boolean {
-  if (NEWS_RANK[item.impact] < NEWS_RANK[trigger.minImpact]) return false;
-  if (trigger.minSources !== undefined && (item.sourceCount ?? 1) < trigger.minSources) return false;
-  if (trigger.minSentiment !== undefined && Math.abs(item.sentiment?.score ?? 0) < trigger.minSentiment) return false;
-  if (!trigger.markets.includes('all')) {
-    const markets = marketsOf(item);
-    if (!trigger.markets.some(m => markets.has(m))) return false;
-  }
-  if (trigger.symbols.length > 0 && !trigger.symbols.some(s => item.symbols.includes(s) || item.moves.includes(s))) return false;
-  if (trigger.keywords.length > 0) {
-    const text = `${item.title} ${item.summary ?? ''}`.toLowerCase();
-    if (!trigger.keywords.some(k => text.includes(k.toLowerCase()))) return false;
-  }
-  return true;
-}
 
 /** New matching headlines: published after the task was made and never reported by it before. One wake-up carries all of them. */
 export function freshNews(task: Pick<AgentTask, 'createdAt' | 'seen'>, trigger: NewsWatch, items: NewsItemFull[]): Fresh | null {
@@ -41,35 +19,6 @@ export function freshNews(task: Pick<AgentTask, 'createdAt' | 'seen'>, trigger: 
   const lines = hits.slice(0, MAX_LISTED).map(h => `- [${h.impact}] ${h.title} (${h.source}${h.sourceCount && h.sourceCount > 1 ? `, ${String(h.sourceCount)} sources` : ''})${h.sentiment ? ` [${h.sentiment.label} ${String(h.sentiment.score)}]` : ''}${h.moves.length ? `; likely moves ${h.moves.join(', ')}` : ''}${h.direction ? `, ${h.direction}` : ''}`);
   const more = hits.length > MAX_LISTED ? `\n- and ${String(hits.length - MAX_LISTED)} more` : '';
   return { ids: hits.map(h => h.id), reason: `${String(hits.length)} new headline${hits.length === 1 ? '' : 's'}:\n${lines.join('\n')}${more}` };
-}
-
-const releaseTime = (trigger: EventWatch, event: Pick<EconomicEvent, 'at'>): number => Date.parse(event.at) + trigger.afterMinutes * 60_000;
-
-const matchesEvent = (trigger: EventWatch, e: EconomicEvent): boolean => {
-  const wanted = trigger.title?.toLowerCase();
-  return EVENT_RANK[e.impact] >= EVENT_RANK[trigger.minImpact] && (trigger.countries.length === 0 || trigger.countries.includes(e.country))
-    && (!wanted || e.title.toLowerCase().includes(wanted));
-};
-
-/** A surprise watch waits this long after the release for the actual to be captured, then gives up on the event. */
-const ACTUAL_WAIT_MS = 90 * 60_000;
-const hasSurpriseRule = (trigger: EventWatch): boolean => trigger.minSurprise !== undefined || trigger.minSurpriseZ !== undefined;
-
-/** With a surprise threshold only a captured actual far enough from the forecast counts (either threshold is enough). */
-const surprising = (trigger: EventWatch, e: EconomicEvent): boolean => !hasSurpriseRule(trigger) || (!!e.actual
-  && ((trigger.minSurprise !== undefined && e.surprise != null && Math.abs(e.surprise) >= trigger.minSurprise)
-    || (trigger.minSurpriseZ !== undefined && e.surpriseZ != null && Math.abs(e.surpriseZ) >= trigger.minSurpriseZ)));
-
-/**
- * Events whose release plus delay has passed (within 6 hours), made after the task, not reported before. With a surprise threshold an event without an actual
- * is not consumed: it is checked again each pass until release + 90 minutes.
- */
-export function dueEvents(task: Pick<AgentTask, 'createdAt' | 'seen'>, trigger: EventWatch, events: EconomicEvent[], now: number): EconomicEvent[] {
-  return events.filter(e => {
-    const fireAt = releaseTime(trigger, e);
-    const inWindow = hasSurpriseRule(trigger) ? now - Date.parse(e.at) < ACTUAL_WAIT_MS : now - fireAt < EVENT_MAX_AGE_MS;
-    return fireAt <= now && inWindow && fireAt > task.createdAt && !task.seen.includes(e.id) && matchesEvent(trigger, e) && surprising(trigger, e);
-  }).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
 /** Events about to be released that a brief was asked for: the brief time has come, the release has not, the task existed at the brief time, no brief yet. */

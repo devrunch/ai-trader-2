@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
-import { AlertCreateSchema, AutoTradeSetSchema } from '@aitrader/contracts';
+import { AutoTradeSetSchema } from '@aitrader/contracts';
 import type { Request } from 'express';
 import { CsrfHeaderGuard, SessionGuard } from '../../auth/api/index';
 import { AgentTasks } from '../application/agent-tasks';
@@ -10,7 +10,7 @@ const userId = (req: AuthRequest): string => {
   return req.authUser.id;
 };
 
-/** The user's background assistant tasks and alerts: list, create alerts, pause, resume, cancel. */
+/** The user's background assistant tasks: list, pause, resume, cancel. */
 @Controller('v1/agent/tasks')
 @UseGuards(SessionGuard)
 export class TasksController {
@@ -18,10 +18,6 @@ export class TasksController {
 
   @Get()
   list(@Req() req: AuthRequest) { return this.tasks.list(userId(req)); }
-
-  /** A user alert on a price or indicator condition. */
-  @Post('alerts') @UseGuards(CsrfHeaderGuard)
-  alert(@Body() body: unknown, @Req() req: AuthRequest) { return this.tasks.createAlert(userId(req), AlertCreateSchema.parse(body)); }
 
   /** What the task may trade by itself (paper money); null switches it off. */
   @Post(':id/auto-trade') @HttpCode(200) @UseGuards(CsrfHeaderGuard)

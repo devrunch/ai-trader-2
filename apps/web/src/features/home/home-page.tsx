@@ -8,6 +8,7 @@ import { apiFetch } from '../../shared/api';
 import { Button } from '../../shared/ui/button';
 import { AiButton } from '../../shared/ui/ai-button';
 import { Skeleton } from '../../shared/ui/skeleton';
+import { useAlerts } from '../alerts';
 import { CalendarEvents } from '../calendar';
 import { marketStatus } from './market-status';
 import { WhatToWatchCard } from './what-to-watch';
@@ -119,11 +120,19 @@ function Paper() {
 }
 
 function Alerts() {
+  const alerts = useAlerts();
   const tasks = useQuery({ queryKey: ['agent', 'tasks'], queryFn: ({ signal }) => apiFetch('/v1/agent/tasks', { schema: z.array(AgentTaskSchema), signal }) });
-  const active = (tasks.data ?? []).filter(t => t.state === 'active');
+  const active = [
+    ...(tasks.data ?? []).filter(t => t.mode === 'agent' && t.state === 'active').map(t => ({ id: t.id, title: t.title, kind: 'assistant' })),
+    ...(alerts.data?.items ?? []).filter(a => a.state === 'active').map(a => ({ id: a.id, title: a.title, kind: 'alert' })),
+  ];
   return <Card title="Watching for you">
-    {tasks.isPending ? <Skeleton className="h-10" /> : active.length === 0 ? <p className="text-muted-foreground">No alerts or background tasks. Set them from the terminal’s Alerts widget or ask the assistant.</p>
-      : <ul className="space-y-1">{active.slice(0, 8).map(t => <li key={t.id} className="flex justify-between gap-2"><span className="truncate">{t.title}</span>
-        <span className="shrink-0 text-muted-foreground">{t.mode === 'notify' ? 'alert' : 'assistant'}</span></li>)}</ul>}
+    {tasks.isPending || alerts.isPending ? <Skeleton className="h-10" /> : <>
+      {alerts.isError && <div role="alert" className="flex items-center gap-2"><p className="text-down">Could not load alerts.</p>
+        <Button size="xs" variant="outline" onClick={() => { void alerts.refetch(); }}>Retry</Button></div>}
+      {active.length > 0 ? <ul className="space-y-1">{active.slice(0, 8).map(t => <li key={t.id} className="flex justify-between gap-2"><span className="truncate">{t.title}</span>
+        <span className="shrink-0 text-muted-foreground">{t.kind}</span></li>)}</ul>
+        : !alerts.isError && <p className="text-muted-foreground">No alerts or background tasks. Set them from the terminal’s Alerts widget or ask the assistant.</p>}
+    </>}
   </Card>;
 }

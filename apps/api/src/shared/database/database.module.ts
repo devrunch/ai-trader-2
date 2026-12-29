@@ -10,6 +10,9 @@ import { ReadinessRegistry } from '../health';
 export const DB = Symbol('DB');
 /** How often the pool is checked for requests waiting on a connection. */
 const POOL_WATCH_MS = 5000;
+/** The longest a query waits for a pooled connection, and then runs before the server cancels it. */
+export const DB_CONNECT_TIMEOUT_MS = 3000;
+export const DB_STATEMENT_TIMEOUT_MS = 5000;
 export type Database = NodePgDatabase<typeof schema> & { $client: Pool };
 
 @Global()
@@ -22,8 +25,8 @@ export type Database = NodePgDatabase<typeof schema> & { $client: Pool };
         const logger = new Logger('Database');
         const pool = new Pool({
           connectionString: config.DATABASE_URL, max: config.DATABASE_POOL_MAX,
-          connectionTimeoutMillis: 3000, idleTimeoutMillis: 30000,
-          options: '-c statement_timeout=5000',
+          connectionTimeoutMillis: DB_CONNECT_TIMEOUT_MS, idleTimeoutMillis: 30000,
+          options: `-c statement_timeout=${String(DB_STATEMENT_TIMEOUT_MS)}`,
         });
         pool.on('error', () => { logger.warn('Database idle connection failed'); });
         return drizzle(pool, { schema });

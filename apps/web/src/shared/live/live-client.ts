@@ -1,5 +1,5 @@
-import { IndicatorSubscribeAckSchema, LiveAckSchema, LiveBarSchema, LiveIndicatorSchema, LiveResyncSchema, LiveSnapshotSchema, LiveStatusSchema,
-  type Bar, type DataStatus, type IndicatorResult, type IndicatorSpec, type Interval } from '@aitrader/contracts';
+import { AlertPushSchema, IndicatorSubscribeAckSchema, LiveAckSchema, LiveBarSchema, LiveIndicatorSchema, LiveResyncSchema, LiveSnapshotSchema, LiveStatusSchema,
+  type AlertPush, type Bar, type DataStatus, type IndicatorResult, type IndicatorSpec, type Interval } from '@aitrader/contracts';
 import { backoffDelay } from '@aitrader/resilience';
 import { setConnection } from './connection-store';
 import { ServerClock } from './server-clock';
@@ -55,11 +55,19 @@ export class LiveClient {
   private lastTick = Date.now();
   private unauthorized = false;
 
+  private readonly alertListeners = new Set<(push: AlertPush | null) => void>();
+
   private readonly depth: DepthWatcher;
   constructor(private readonly deps: LiveClientDeps) { this.clock = deps.clock ?? new ServerClock(); this.depth = new DepthWatcher(deps.socket); }
 
   /** Order-book snapshots for a symbol (about one a second); resubscribed after every reconnect. */
   watchDepth(symbol: string, handler: Parameters<DepthWatcher['watch']>[1]): () => void { return this.depth.watch(symbol, handler); }
+
+  /** Server pushes addressed to the user rather than to a subscription; `null` is one that could not be read. */
+  onPush(_event: 'alert', fn: (push: AlertPush | null) => void): () => void {
+    this.alertListeners.add(fn);
+    return () => { this.alertListeners.delete(fn); };
+  }
 
   start(): void {
     const { socket, doc, win } = this.deps;
@@ -68,6 +76,7 @@ export class LiveClient {
     socket.on('connect_error', (error: unknown) => { this.onConnectError(error); });
     socket.on('session_expired', () => { this.unauthorized = true; setConnection({ state: 'unauthorized' }); });
     for (const event of ['snapshot', 'bar', 'status', 'resync', 'indicator']) socket.on(event, (payload: unknown) => { this.route(event, payload); });
+    socket.on('alert', (payload: unknown) => { this.onAlert(payload); });
     doc?.addEventListener('visibilitychange', () => { this.onVisibility(); });
     win?.addEventListener('online', () => { this.onOnline(); });
     win?.addEventListener('offline', () => { setConnection({ state: 'offline' }); });
@@ -75,6 +84,14 @@ export class LiveClient {
     this.timers.push(setInterval(() => { void this.syncClock(); }, CLOCK_SYNC_MS));
     setConnection({ state: 'connecting' });
     socket.connect();
+  }
+
+  /** An expired session stops reconnection until the app holds a valid one again. */
+  sessionRestored(): void {
+    if (!this.unauthorized) return;
+    this.unauthorized = false;
+    setConnection({ state: 'connecting' });
+    this.reconnectNow();
   }
 
   stop(): void {
@@ -149,6 +166,12 @@ export class LiveClient {
   /** Older bars a chart paged in; merged into the shared series (no-op if nobody holds it). */
   mergeHistory(symbol: string, interval: Interval, bars: readonly Bar[]): void {
     this.series.get(`${symbol}|${interval}`)?.sync.mergeHistory(bars);
+  }
+
+  private onAlert(payload: unknown): void {
+    const push = AlertPushSchema.safeParse(payload);
+    // Most likely an old tab after a deploy: listeners can still refetch what fired.
+    for (const fn of this.alertListeners) fn(push.success ? push.data : null);
   }
 
   private onConnect(): void {
