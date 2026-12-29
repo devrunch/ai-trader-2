@@ -45,7 +45,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS "user_alert_fires_key" ON "user_alert_fires" (
 CREATE INDEX IF NOT EXISTS "user_alert_fires_user_fired" ON "user_alert_fires" ("user_id", "fired_at" DESC);
 --> statement-breakpoint
 -- Existing price, indicator, news and event alerts move here; source_task_id keeps a rerun from copying twice.
-INSERT INTO "user_alerts" ("id", "user_id", "condition", "frequency", "expiry", "note", "channels", "state", "expires_at", "created_at", "source_task_id")
+INSERT INTO "user_alerts" ("id", "user_id", "condition", "frequency", "expiry", "note", "channels", "state", "expires_at", "created_at", "source_task_id", "eval")
 SELECT gen_random_uuid(), "user_id",
   CASE "trigger"->>'kind'
     WHEN 'price' THEN jsonb_build_object('kind', 'price-cross', 'symbol', "trigger"->'symbol',
@@ -58,7 +58,12 @@ SELECT gen_random_uuid(), "user_id",
     ELSE "trigger"
   END,
   CASE WHEN "max_runs" > 1 THEN 'every-time' ELSE 'once' END,
-  '30d', NULLIF("instruction", ''), '{"sound":true,"email":false}'::jsonb, "state", "expires_at", "created_at", "id"
+  '30d', NULLIF("instruction", ''), '{"sound":true,"email":false}'::jsonb, "state", "expires_at", "created_at", "id",
+  -- Reported news and event ids carry over, or a repeating alert would report them all again.
+  CASE WHEN "trigger"->>'kind' IN ('news', 'event')
+    THEN jsonb_build_object('seen', to_jsonb("seen"[greatest(cardinality("seen") - 199, 1):]))
+    ELSE '{}'::jsonb
+  END
 FROM "agent_tasks"
 WHERE "mode" = 'notify' AND "state" IN ('active', 'paused') AND "trigger"->>'kind' IN ('price', 'indicator', 'news', 'event')
 ON CONFLICT ("source_task_id") DO NOTHING;

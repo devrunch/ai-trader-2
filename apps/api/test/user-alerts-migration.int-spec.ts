@@ -17,13 +17,13 @@ const JournalSchema = z.looseObject({ entries: z.array(z.looseObject({ tag: z.st
 const created = '2026-12-01T04:00:00.000Z';
 const expires = '2027-01-15T04:00:00.000Z';
 
-interface Seed { id: string; mode: 'agent' | 'notify'; state: string; maxRuns: number; instruction: string; trigger: object }
-const seed = (trigger: object, patch: Partial<Seed> = {}): Seed => ({ id: randomUUID(), mode: 'notify', state: 'active', maxRuns: 1, instruction: '', trigger, ...patch });
+interface Seed { id: string; mode: 'agent' | 'notify'; state: string; maxRuns: number; instruction: string; trigger: object; seen: string[] }
+const seed = (trigger: object, patch: Partial<Seed> = {}): Seed => ({ id: randomUUID(), mode: 'notify', state: 'active', maxRuns: 1, instruction: '', trigger, seen: [], ...patch });
 
 const price = seed({ kind: 'price', symbol: 'NSE:RELIANCE', op: 'above', value: 1400 }, { instruction: 'Breakout' });
 const indicator = seed({ kind: 'indicator', symbol: 'NSE:TCS', interval: '15', indicatorId: 'rsi', inputs: { length: 14 }, plot: 'rsi', op: 'below', value: 30 }, { maxRuns: 500, state: 'paused' });
-const news = seed({ kind: 'news', markets: ['india'], symbols: ['NSE:INFY'], keywords: ['results'], minImpact: 'high', minSources: 2 }, { maxRuns: 500 });
-const event = seed({ kind: 'event', countries: ['USA'], title: 'CPI', minImpact: 'High', afterMinutes: 5, briefMinutes: 30 });
+const news = seed({ kind: 'news', markets: ['india'], symbols: ['NSE:INFY'], keywords: ['results'], minImpact: 'high', minSources: 2 }, { maxRuns: 500, seen: ['h1', 'h2'] });
+const event = seed({ kind: 'event', countries: ['USA'], title: 'CPI', minImpact: 'High', afterMinutes: 5, briefMinutes: 30 }, { seen: ['e1'] });
 const agentTask = seed({ kind: 'price', symbol: 'NSE:SBIN', op: 'above', value: 900 }, { mode: 'agent', instruction: 'Review the chart' });
 const move = seed({ kind: 'move', symbols: ['NSE:SBIN'], minutes: 15, minPct: 2, direction: 'either' });
 const finished = seed({ kind: 'price', symbol: 'NSE:SBIN', op: 'below', value: 500 }, { state: 'done' });
@@ -51,9 +51,9 @@ describe('User alerts tables (migration 0049)', () => {
     await migrate(db, { migrationsFolder: before });
     await pool.query("INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'alice', 'x', 'user')", [userId]);
     for (const t of [...migrated, agentTask, move, finished]) {
-      await pool.query(`INSERT INTO agent_tasks (id, user_id, thread_id, mode, title, instruction, trigger, state, max_runs, armed, expires_at, created_at)
-        VALUES ($1, $2, $3, $4, 'alert', $5, $6, $7, $8, true, $9, $10)`,
-        [t.id, userId, t.mode === 'agent' ? randomUUID() : null, t.mode, t.instruction, JSON.stringify(t.trigger), t.state, t.maxRuns, expires, created]);
+      await pool.query(`INSERT INTO agent_tasks (id, user_id, thread_id, mode, title, instruction, trigger, state, max_runs, armed, expires_at, created_at, seen)
+        VALUES ($1, $2, $3, $4, 'alert', $5, $6, $7, $8, true, $9, $10, $11)`,
+        [t.id, userId, t.mode === 'agent' ? randomUUID() : null, t.mode, t.instruction, JSON.stringify(t.trigger), t.state, t.maxRuns, expires, created, t.seen]);
     }
     await migrate(db, { migrationsFolder: './drizzle' });
   });
@@ -75,6 +75,13 @@ describe('User alerts tables (migration 0049)', () => {
     expect(Date.parse(one?.expiresAt ?? '')).toBe(Date.parse(expires));
     expect(Date.parse(one?.createdAt ?? '')).toBe(Date.parse(created));
     expect(await rowOf(indicator)).toMatchObject({ state: 'paused', frequency: 'every-time', note: null });
+  });
+
+  it('keeps the already-reported ids of news and event alerts', async () => {
+    expect((await rowOf(news))?.eval).toEqual({ seen: ['h1', 'h2'] });
+    expect((await rowOf(event))?.eval).toEqual({ seen: ['e1'] });
+    expect((await rowOf(price))?.eval).toEqual({});
+    expect((await rowOf(indicator))?.eval).toEqual({});
   });
 
   it('cancels the copied tasks and leaves the others alone', async () => {
