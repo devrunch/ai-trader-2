@@ -28,15 +28,15 @@ Named by the Task 13 brief: `creates a MACD divergence alert from the form`, `fi
 
 Added after review: `shows user alerts on Home`, `shows the user's live alerts on the stock in focus`, `reports a late evaluator, the live-symbol cap and which alerts the cap holds back`, `marks only the alerts the per-user cap holds back, not bar-close ones or refused leases`, `shows the late banner when the evaluator is stale`, `explains why an alert is checked every minute`, `sends the minutes to wait after an event release`, `repeats a news|event alert every time by default`, `says why an indicator alert cannot be created while the catalogue is missing, and retries`, `opens an alert's chart in the terminal at 5 minutes when it names no interval`.
 
-`pnpm check:code` → exit 0.
+`pnpm check:code` → exit 0 (after the final review fixes).
 
 ```
-unit + coverage:  390 files passed, 1 skipped; 2838 tests passed, 2 skipped
+unit + coverage:  392 files passed, 1 skipped; 2870 tests passed, 2 skipped
 integration:      34 files passed; 155 tests passed, 2 skipped
 perf:             4 passed
-depcruise:        no violations (1452 modules)
+depcruise:        no violations (1456 modules)
 jscpd:            0 clones
-sandbox pytest:   42 passed
+sandbox pytest:   63 passed
 ```
 
 ## Changes after the Task 13 review
@@ -45,6 +45,24 @@ sandbox pytest:   42 passed
 - `UserAlertList` carries `evaluatorStale` (same heartbeat as readiness) and `tickSymbolsPerUser`; `UserAlert` carries `overCap`. The list shows the late banner and the over-cap sentence.
 - Event alerts have "Minutes after release" again; news and event alerts default to every time.
 - The form says when the indicator catalogue is loading or failed.
+
+## Changes after the final review
+
+- A price-level alert is armed from the last price on create, edit, resume and copy, so a gap through the level fires. Without a price, and for bar-close levels with an interval, the first observation arms.
+- After a restart or feed gap, the live path does not judge an alert until the minute job has replayed it from its stored cursor.
+- Migration 0049 starts the replay at the migration (`last_checked_at = now()`).
+- % move alerts count their window back from the newest stored minute (at most 20 minutes old), so delayed feeds fire.
+- The alert email is limited per alert, not per user.
+- "Delete selected" asks `Delete {N} alerts?` (`Delete` / `Cancel`).
+- A pause, edit or delete made during a minute run stops that run's fire; a delete or pause answers after the live updates in flight; editing a news or event alert keeps its reported ids.
+
+Still open from the review:
+
+- A slow run is cut off in the same group order each time.
+- "email" can be ticked with no address on file (needs wording).
+- A thin symbol's fires can read "Caught up late".
+- The assistant's own move watcher still counts its window from the clock, so it misses delayed US moves.
+- Migrated price alerts arm on their first observation, not from a price.
 
 ## Versions installed
 
