@@ -1,0 +1,276 @@
+import { UserAlertCreateSchema, UserAlertSchema, type UserAlertCreate } from '@aitrader/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import type { Alert } from '../domain/alert';
+import type { AlertStore, FireStore, NewFire, TickPaths } from './ports';
+import { UserAlerts } from './user-alerts';
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 30, 4, 0);
+
+const priceInput = (over: Record<string, unknown> = {}): UserAlertCreate => UserAlertCreateSchema.parse({
+  condition: { kind: 'price-cross', symbol: 'NSE:TCS', direction: 'up', level: 100 }, ...over,
+});
+
+function setup() {
+  const rows = new Map<string, Alert & { deleted?: boolean }>();
+  const fireRows: NewFire[] = [];
+  const seen: string[] = [];
+  const live = (userId: string): Alert[] => [...rows.values()].filter(a => !a.deleted && a.userId === userId).map(a => structuredClone(a));
+  const store: AlertStore = {
+    insert: a => { rows.set(a.id, structuredClone(a)); return Promise.resolve(); },
+    save: a => { rows.set(a.id, structuredClone(a)); return Promise.resolve(); },
+    get: (userId, id) => Promise.resolve(live(userId).find(a => a.id === id) ?? null),
+    list: userId => Promise.resolve(live(userId)),
+    active: () => Promise.resolve([...rows.values()].filter(a => !a.deleted && a.state === 'active')),
+    countActive: userId => Promise.resolve(live(userId).filter(a => a.state === 'active').length),
+    softDelete: (userId, ids) => {
+      const hit = live(userId).filter(a => ids.includes(a.id));
+      for (const a of hit) rows.set(a.id, { ...a, deleted: true });
+      return Promise.resolve(hit.length);
+    },
+  };
+  const fires: FireStore = {
+    insert: f => { fireRows.push(f); return Promise.resolve(true); },
+    list: (userId, opts) => Promise.resolve(fireRows
+      .filter(f => f.userId === userId && (opts.alertId === undefined || f.alertId === opts.alertId))
+      .slice(0, opts.limit)
+      .map(f => ({ id: f.id, alertId: f.alertId, firedAt: new Date(f.firedAt).toISOString(), title: f.title, body: f.body, symbol: f.symbol, interval: f.interval, barTime: f.barTime, value: f.value, caughtUp: f.caughtUp }))),
+    unseen: userId => Promise.resolve(seen.includes(userId) ? 0 : fireRows.filter(f => f.userId === userId).length),
+    markSeen: userId => { seen.push(userId); return Promise.resolve(); },
+  };
+  const publish = vi.fn<(change: { userId: string; alertId: string }) => Promise<void>>(() => Promise.resolve());
+  const warn = vi.fn<(message: string) => void>();
+  const tick: TickPaths = { pathOf: () => 'tick', lastUpdateAt: () => null };
+  const clock = { now: NOW };
+  let n = 0;
+  const alerts = new UserAlerts(store, fires, { publish }, tick, {
+    clock: () => clock.now,
+    id: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+    warn,
+  });
+  const patch = (id: string, over: Partial<Alert>): void => {
+    const row = rows.get(id);
+    if (!row) throw new Error(`no row ${id}`);
+    rows.set(id, { ...row, ...over });
+  };
+  const row = (id: string): Alert | undefined => rows.get(id);
+  return { alerts, publish, warn, clock, patch, row, fireRows, tick };
+}
+
+const fill = async (alerts: UserAlerts, count: number): Promise<string[]> => {
+  const ids: string[] = [];
+  for (let i = 0; i < count; i++) ids.push((await alerts.create('u1', priceInput())).id);
+  return ids;
+};
+
+const limitError = { code: 'CONFLICT', message: 'At most 200 active alerts.', details: { reason: 'LIMIT' } };
+
+describe('create', () => {
+  it('returns a contract-shaped active alert titled from its condition', async () => {
+    const { alerts, row } = setup();
+    const dto = await alerts.create('u1', priceInput({ note: 'breakout', expiry: '7d' }));
+    expect(UserAlertSchema.parse(dto)).toEqual(dto);
+    expect(dto).toMatchObject({
+      title: 'NSE:TCS crosses above 100', state: 'active', path: 'tick', note: 'breakout', fireCount: 0, lastFiredAt: null,
+      createdAt: new Date(NOW).toISOString(), expiresAt: new Date(NOW + 7 * DAY).toISOString(),
+    });
+    expect(row(dto.id)).toMatchObject({ userId: 'u1', eval: {}, lastCheckedAt: null });
+  });
+
+  it('reports the minute path for a condition that live prices cannot judge', async () => {
+    const { alerts } = setup();
+    const dto = await alerts.create('u1', UserAlertCreateSchema.parse({ condition: { kind: 'price-move', symbol: 'NSE:TCS', percent: 2, direction: 'up', minutes: 15 } }));
+    expect(dto).toMatchObject({ path: 'minute', note: null });
+  });
+
+  it('rejects the 201st active alert', async () => {
+    const { alerts } = setup();
+    await fill(alerts, 200);
+    await expect(alerts.create('u1', priceInput())).rejects.toMatchObject(limitError);
+    await expect(alerts.create('u2', priceInput())).resolves.toMatchObject({ state: 'active' });
+  });
+});
+
+describe('update', () => {
+  it('re-arms an alert when it is edited', async () => {
+    const { alerts, row, patch, clock } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    patch(id, { state: 'fired', eval: { side: 'above' }, waiting: true, lastError: 'boom', fireCount: 1 });
+    clock.now += DAY;
+    const dto = await alerts.update('u1', id, priceInput({ condition: { kind: 'price-cross', symbol: 'NSE:TCS', direction: 'down', level: 90 }, expiry: '1d' }));
+    expect(dto).toMatchObject({ title: 'NSE:TCS crosses below 90', state: 'active', fireCount: 1, waiting: false, lastError: null, expiresAt: new Date(clock.now + DAY).toISOString() });
+    expect(row(id)).toMatchObject({ eval: {}, createdAt: NOW, updatedAt: clock.now, lastCheckedAt: clock.now });
+  });
+
+  it('leaves a paused alert paused', async () => {
+    const { alerts } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    await alerts.setState('u1', id, 'paused');
+    await expect(alerts.update('u1', id, priceInput())).resolves.toMatchObject({ state: 'paused' });
+  });
+
+  it('rejects reviving a finished alert past the active limit', async () => {
+    const { alerts, patch } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    patch(id, { state: 'expired' });
+    await fill(alerts, 200);
+    await expect(alerts.update('u1', id, priceInput())).rejects.toMatchObject(limitError);
+  });
+});
+
+describe('setState', () => {
+  it('pauses, then resumes from a fresh side without replaying the pause', async () => {
+    const { alerts, row, patch, clock } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    patch(id, { eval: { side: 'below' } });
+    await expect(alerts.setState('u1', id, 'paused')).resolves.toMatchObject({ state: 'paused' });
+    clock.now += DAY;
+    await expect(alerts.setState('u1', id, 'active')).resolves.toMatchObject({ state: 'active', expiresAt: new Date(NOW + 30 * DAY).toISOString() });
+    expect(row(id)).toMatchObject({ eval: {}, lastCheckedAt: clock.now });
+  });
+
+  it.each([['expired state', { state: 'expired' }], ['lapsed while paused', { state: 'paused', expiresAt: NOW }]] as const)(
+    'refuses to resume an expired alert (%s)', async (_name, over) => {
+      const { alerts, patch } = setup();
+      const { id } = await alerts.create('u1', priceInput());
+      patch(id, over);
+      await expect(alerts.setState('u1', id, 'active')).rejects.toMatchObject({ code: 'VALIDATION_FAILED', httpStatus: 422 });
+    });
+
+  it('keeps the evaluation memory when the alert is already in the asked state', async () => {
+    const { alerts, row, patch, publish } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    patch(id, { eval: { side: 'below' } });
+    publish.mockClear();
+    await alerts.setState('u1', id, 'active');
+    expect(row(id)).toMatchObject({ eval: { side: 'below' } });
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('rejects resuming past the active limit', async () => {
+    const { alerts } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    await alerts.setState('u1', id, 'paused');
+    await fill(alerts, 200);
+    await expect(alerts.setState('u1', id, 'active')).rejects.toMatchObject(limitError);
+  });
+});
+
+describe('copy', () => {
+  it('copies an alert as a new active alert with a fresh expiry', async () => {
+    const { alerts, row, patch, clock } = setup();
+    const source = await alerts.create('u1', priceInput({ expiry: '7d', note: 'n', channels: { email: true } }));
+    patch(source.id, { state: 'expired', eval: { side: 'above' }, fireCount: 3, lastFiredAt: NOW });
+    clock.now += 10 * DAY;
+    const dto = await alerts.copy('u1', source.id);
+    expect(dto.id).not.toBe(source.id);
+    expect(dto).toMatchObject({ state: 'active', fireCount: 0, lastFiredAt: null, note: 'n', channels: { sound: true, email: true }, expiresAt: new Date(clock.now + 7 * DAY).toISOString() });
+    expect(row(dto.id)).toMatchObject({ eval: {} });
+  });
+
+  it('rejects a copy past the active limit', async () => {
+    const { alerts } = setup();
+    const [id = ''] = await fill(alerts, 200);
+    await expect(alerts.copy('u1', id)).rejects.toMatchObject(limitError);
+  });
+});
+
+describe('unknown ids', () => {
+  it('rejects ids that are missing or owned by someone else', async () => {
+    const { alerts } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    const missing = { code: 'NOT_FOUND', message: 'Alert not found' };
+    await expect(alerts.update('u2', id, priceInput())).rejects.toMatchObject(missing);
+    await expect(alerts.setState('u2', id, 'paused')).rejects.toMatchObject(missing);
+    await expect(alerts.copy('u1', 'nope')).rejects.toMatchObject(missing);
+    await expect(alerts.remove('u2', [id])).rejects.toMatchObject(missing);
+  });
+});
+
+describe('remove and list', () => {
+  it('deletes softly so the log keeps its fires', async () => {
+    const { alerts, row, fireRows } = setup();
+    const { id } = await alerts.create('u1', priceInput());
+    fireRows.push({ id: 'f1', alertId: id, userId: 'u1', fireKey: 'k', firedAt: NOW, title: 't', body: null, symbol: 'NSE:TCS', interval: null, barTime: null, value: 101, caughtUp: false });
+    await alerts.remove('u1', [id]);
+    expect(row(id)).toBeDefined();
+    expect((await alerts.list('u1')).items).toEqual([]);
+    await expect(alerts.fires('u1', { alertId: id, limit: 50 })).resolves.toMatchObject({ items: [{ alertId: id }], unseen: 1 });
+  });
+
+  it('counts every state, zero when none', async () => {
+    const { alerts, patch } = setup();
+    const [a = '', b = '', c = ''] = await fill(alerts, 3);
+    await alerts.setState('u1', a, 'paused');
+    patch(b, { state: 'fired', lastFiredAt: NOW });
+    await alerts.remove('u1', [c]);
+    const list = await alerts.list('u1');
+    expect(list.counts).toEqual({ active: 0, paused: 1, fired: 1, expired: 0 });
+    expect(list.items.find(i => i.id === b)).toMatchObject({ lastFiredAt: new Date(NOW).toISOString() });
+  });
+
+  it('marks fires seen', async () => {
+    const { alerts, fireRows } = setup();
+    fireRows.push({ id: 'f1', alertId: 'a', userId: 'u1', fireKey: 'k', firedAt: NOW, title: 't', body: null, symbol: null, interval: null, barTime: null, value: null, caughtUp: false });
+    await alerts.markSeen('u1');
+    await expect(alerts.fires('u1', { limit: 50 })).resolves.toMatchObject({ unseen: 0 });
+  });
+});
+
+describe('bulk', () => {
+  it('pauses and resumes only the alerts the action applies to', async () => {
+    const { alerts, row, patch } = setup();
+    const [a = '', b = '', c = ''] = await fill(alerts, 3);
+    patch(b, { state: 'fired' });
+    patch(c, { state: 'expired' });
+    await alerts.bulk('u1', { action: 'pause', ids: [a, b, c, 'nope'] });
+    expect([a, b, c].map(id => row(id)?.state)).toEqual(['paused', 'fired', 'expired']);
+    await alerts.bulk('u1', { action: 'resume', ids: [a, b, c] });
+    expect([a, b, c].map(id => row(id)?.state)).toEqual(['active', 'active', 'expired']);
+  });
+
+  it('changes nothing when a resume would pass the active limit', async () => {
+    const { alerts, row } = setup();
+    const [a = '', b = ''] = await fill(alerts, 2);
+    await alerts.bulk('u1', { action: 'pause', ids: [a, b] });
+    await fill(alerts, 199);
+    await expect(alerts.bulk('u1', { action: 'resume', ids: [a, b] })).rejects.toMatchObject(limitError);
+    expect([row(a)?.state, row(b)?.state]).toEqual(['paused', 'paused']);
+  });
+
+  it('deletes the listed alerts', async () => {
+    const { alerts } = setup();
+    const ids = await fill(alerts, 2);
+    await alerts.bulk('u1', { action: 'delete', ids });
+    expect((await alerts.list('u1')).items).toEqual([]);
+  });
+});
+
+describe('changes', () => {
+  it('publishes a change after each mutation', async () => {
+    const { alerts, publish } = setup();
+    const heard: string[] = [];
+    alerts.onChange(change => { heard.push(change.alertId); });
+    const { id } = await alerts.create('u1', priceInput());
+    await alerts.update('u1', id, priceInput());
+    await alerts.setState('u1', id, 'paused');
+    await alerts.setState('u1', id, 'active');
+    const copy = await alerts.copy('u1', id);
+    await alerts.bulk('u1', { action: 'pause', ids: [id] });
+    await alerts.remove('u1', [copy.id]);
+    const expected = [id, id, id, id, copy.id, id, copy.id];
+    expect(publish.mock.calls.map(([c]) => c)).toEqual(expected.map(alertId => ({ userId: 'u1', alertId })));
+    expect(heard).toEqual(expected);
+  });
+
+  it('succeeds and warns when publishing or a listener fails', async () => {
+    const { alerts, publish, warn } = setup();
+    const after = vi.fn();
+    publish.mockRejectedValueOnce(new Error('redis down'));
+    alerts.onChange(() => Promise.reject(new Error('watcher broke')));
+    alerts.onChange(after);
+    await expect(alerts.create('u1', priceInput())).resolves.toMatchObject({ state: 'active' });
+    expect(warn.mock.calls.map(([m]) => m)).toEqual([expect.stringContaining('redis down'), expect.stringContaining('watcher broke')]);
+    expect(after).toHaveBeenCalledOnce();
+  });
+});
