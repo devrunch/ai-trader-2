@@ -4,7 +4,7 @@ import type { AgentTasks, Dispatcher } from '../application/agent-tasks';
 import type { RunQueue } from '../application/run-queue';
 import type { AgentTask } from '../domain/agent-task';
 
-interface Notify { notify(n: { userId: string; kind: 'alert'; title: string; body?: string | null; link?: { symbol?: string } }): Promise<void> }
+interface Notify { notify(n: { userId: string; kind: 'alert'; title: string; body?: string | null; link?: { symbol?: string } }): Promise<unknown> }
 
 const logger = new Logger('AgentTasks');
 

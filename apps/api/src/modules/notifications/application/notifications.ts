@@ -2,9 +2,13 @@ import type { NotificationDto } from '@aitrader/contracts';
 
 type NotificationKind = NotificationDto['kind'];
 export interface NewNotification { userId: string; kind: NotificationKind; title: string; body?: string | null; link?: { threadId?: string; symbol?: string } | null;
-  /** A REPORT the user should also get by email when they opted in. */ email?: boolean }
-/** Delivers a report by email; never throws. */
-export interface ReportDelivery { deliver(userId: string, title: string, body: string | null): Promise<unknown> }
+  /** A REPORT the user should also get by email when they opted in. */ email?: boolean;
+  /** A user's own alert to email as well; needs no report opt-in. */ emailAlert?: boolean }
+/** Delivers a report or an alert by email. */
+export interface ReportDelivery {
+  deliver(userId: string, title: string, body: string | null): Promise<unknown>;
+  deliverAlert(userId: string, title: string, body: string | null): Promise<unknown>;
+}
 export interface NotificationStore {
   insert(row: NewNotification & { id: string }): Promise<void>;
   list(userId: string, limit: number): Promise<NotificationDto[]>;
@@ -19,10 +23,17 @@ export interface NotificationStore {
 export class Notifications {
   constructor(private readonly store: NotificationStore, private readonly env: { id: () => string; warn: (message: string) => void }, private readonly email: ReportDelivery | null = null) {}
 
-  async notify(n: NewNotification): Promise<void> {
-    await this.store.insert({ userId: n.userId, kind: n.kind, ...(n.link === undefined ? {} : { link: n.link }), title: n.title.slice(0, 200), body: n.body?.slice(0, 2000) ?? null, id: this.env.id() })
-      .catch((error: unknown) => { this.env.warn(`notification not saved (${error instanceof Error ? error.name : 'unknown'}): ${n.title}`); });
-    if (n.email && this.email) await this.email.deliver(n.userId, n.title.slice(0, 200), n.body?.slice(0, 2000) ?? null).catch((error: unknown) => { this.env.warn(`report email failed (${error instanceof Error ? error.name : 'unknown'}): ${n.title}`); });
+  /** The new id, or null when it was not saved. */
+  async notify(n: NewNotification): Promise<string | null> {
+    const id = this.env.id();
+    const title = n.title.slice(0, 200);
+    const body = n.body?.slice(0, 2000) ?? null;
+    const failed = (what: string) => (error: unknown): null => { this.env.warn(`${what} (${error instanceof Error ? error.name : 'unknown'}): ${n.title}`); return null; };
+    const saved = await this.store.insert({ userId: n.userId, kind: n.kind, ...(n.link === undefined ? {} : { link: n.link }), title, body, id })
+      .then(() => id, failed('notification not saved'));
+    if (n.email && this.email) await this.email.deliver(n.userId, title, body).catch(failed('report email failed'));
+    if (n.emailAlert && this.email) await this.email.deliverAlert(n.userId, title, body).catch(failed('alert email failed'));
+    return saved;
   }
 
   async list(userId: string, limit = 50): Promise<{ items: NotificationDto[]; unread: number }> {

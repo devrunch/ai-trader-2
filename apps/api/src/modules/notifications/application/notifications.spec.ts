@@ -16,21 +16,37 @@ describe('notifications', () => {
   it('a failed write is logged, never thrown', async () => {
     const warn = vi.fn();
     const store = { insert: vi.fn().mockRejectedValue(new Error('db down')), list: vi.fn(), unread: vi.fn(), markRead: vi.fn() };
-    await expect(new Notifications(store, { id: () => 'n1', warn }).notify({ userId: 'u1', kind: 'fill', title: 'x' })).resolves.toBeUndefined();
+    await expect(new Notifications(store, { id: () => 'n1', warn }).notify({ userId: 'u1', kind: 'fill', title: 'x' })).resolves.toBeNull();
     expect(warn).toHaveBeenCalledWith('notification not saved (Error): x');
   });
 
   it('emails a REPORT only when flagged, and a failing mail never breaks the notification', async () => {
     const store = { insert: vi.fn().mockResolvedValue(undefined), list: vi.fn(), unread: vi.fn(), markRead: vi.fn() };
     const deliver = vi.fn().mockResolvedValue('sent');
-    const notifications = new Notifications(store, { id: () => 'n1', warn: vi.fn() }, { deliver });
+    const notifications = new Notifications(store, { id: () => 'n1', warn: vi.fn() }, { deliver, deliverAlert: vi.fn() });
     await notifications.notify({ userId: 'u1', kind: 'task', title: 'plain' });
     expect(deliver).not.toHaveBeenCalled();
     await notifications.notify({ userId: 'u1', kind: 'task', title: 'Watch: INR', body: 'Rupee fell', email: true });
     expect(deliver).toHaveBeenCalledWith('u1', 'Watch: INR', 'Rupee fell');
     expect(store.insert).toHaveBeenCalledTimes(2);
     const warn = vi.fn();
-    await expect(new Notifications(store, { id: () => 'n2', warn }, { deliver: () => Promise.reject(new Error('smtp')) }).notify({ userId: 'u1', kind: 'task', title: 'x', email: true })).resolves.toBeUndefined();
+    await expect(new Notifications(store, { id: () => 'n2', warn }, { deliver: () => Promise.reject(new Error('smtp')), deliverAlert: vi.fn() }).notify({ userId: 'u1', kind: 'task', title: 'x', email: true })).resolves.toBe('n2');
     expect(warn).toHaveBeenCalledWith('report email failed (Error): x');
+  });
+
+  it('returns the new id and emails an alert only when flagged, even if that mail fails', async () => {
+    const store = { insert: vi.fn().mockResolvedValue(undefined), list: vi.fn(), unread: vi.fn(), markRead: vi.fn() };
+    const deliver = vi.fn();
+    const deliverAlert = vi.fn().mockResolvedValue('sent');
+    const notifications = new Notifications(store, { id: () => 'n1', warn: vi.fn() }, { deliver, deliverAlert });
+    await expect(notifications.notify({ userId: 'u1', kind: 'alert', title: 'quiet' })).resolves.toBe('n1');
+    expect(deliverAlert).not.toHaveBeenCalled();
+    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'NSE:A crosses 100', body: 'Breakout', emailAlert: true });
+    expect(deliverAlert).toHaveBeenCalledWith('u1', 'NSE:A crosses 100', 'Breakout');
+    expect(deliver).not.toHaveBeenCalled();
+    const warn = vi.fn();
+    const failing = new Notifications(store, { id: () => 'n2', warn }, { deliver, deliverAlert: () => Promise.reject(new Error('smtp')) });
+    await expect(failing.notify({ userId: 'u1', kind: 'alert', title: 'x', emailAlert: true })).resolves.toBe('n2');
+    expect(warn).toHaveBeenCalledWith('alert email failed (Error): x');
   });
 });

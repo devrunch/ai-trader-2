@@ -7,7 +7,7 @@ import type { FireResult } from './agent-tasks';
 import type { SetupBacktest } from './desk-setup-backtest';
 import type { TradingDesk } from './trading-desk';
 
-interface Notify { notify(n: { userId: string; kind: 'task'; title: string; body?: string | null; link?: { threadId?: string; symbol?: string } }): Promise<void> }
+interface Notify { notify(n: { userId: string; kind: 'task'; title: string; body?: string | null; link?: { threadId?: string; symbol?: string } }): Promise<unknown> }
 
 const orderOf = (symbol: string, d: DeskDecision): OrderInput | null =>
   d.action === 'HOLD' || d.quantity === null || d.quantity < 1 || d.stopLoss === null ? null

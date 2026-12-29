@@ -1,4 +1,4 @@
-import type { UserAlertFire } from '@aitrader/contracts';
+import type { AlertPush, UserAlertFire } from '@aitrader/contracts';
 import type { Alert } from '../domain/alert';
 
 export interface AlertStore {
@@ -43,6 +43,10 @@ export interface AlertChanges {
   publish(change: AlertChange): Promise<void>;
 }
 
+export interface AlertPushPort {
+  push(userId: string, payload: AlertPush): Promise<void>;
+}
+
 export interface TickPaths {
   pathOf(alertId: string): 'tick' | 'minute';
   /** When the last live update for the alert was processed; in memory only. */
@@ -50,6 +54,6 @@ export interface TickPaths {
 }
 
 export interface FireSink {
-  /** False when this fire key was already delivered. */
+  /** False when this fire key was already delivered; throws only when nothing was recorded. */
   fire(alert: Alert, fire: { key: string; value: number | null; barTime: number | null; text: string }, opts: { caughtUp: boolean }): Promise<boolean>;
 }

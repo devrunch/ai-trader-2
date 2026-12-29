@@ -13,8 +13,9 @@ export type DeliveryResult = 'sent' | 'off' | 'no-address' | 'not-configured' | 
 
 /** At most one report email per user in this window; further reports still reach the in-app inbox. */
 const EMAIL_WINDOW_MS = 10 * 60_000;
+const ALERT_EMAIL_WINDOW_MS = 60_000;
 
-/** Email delivery of REPORT notifications: opt-in per user, to the address they give, rate-limited. */
+/** Email delivery to the address a user gives, rate-limited: reports need their opt-in, their own alerts do not. */
 export class EmailReports {
   constructor(private readonly prefs: EmailPrefStore, private readonly mailer: ReportMailer, private readonly gate: SendGate, private readonly appUrl: string) {}
 
@@ -31,10 +32,18 @@ export class EmailReports {
 
   async deliver(userId: string, title: string, body: string | null): Promise<DeliveryResult> {
     if (!(await this.prefs.reports(userId))) return 'off';
+    return this.send(userId, title, body, `report-mail:${userId}`, EMAIL_WINDOW_MS);
+  }
+
+  deliverAlert(userId: string, title: string, body: string | null): Promise<DeliveryResult> {
+    return this.send(userId, title, body, `alert-mail:${userId}`, ALERT_EMAIL_WINDOW_MS);
+  }
+
+  private async send(userId: string, title: string, body: string | null, gateKey: string, windowMs: number): Promise<DeliveryResult> {
     if (!this.mailer.configured) return 'not-configured';
     const to = await this.prefs.address(userId);
     if (!to) return 'no-address';
-    if (!(await this.gate.open(`report-mail:${userId}`, EMAIL_WINDOW_MS))) return 'rate-limited';
+    if (!(await this.gate.open(gateKey, windowMs))) return 'rate-limited';
     return this.mailer.send(to, title, `${body ?? ''}\n\nOpen the app: ${this.appUrl}`.trim()).then(r => (r === 'sent' ? 'sent' : r === 'disabled' ? 'not-configured' : 'failed'));
   }
 }

@@ -41,4 +41,18 @@ describe('EmailReports (FR-HM-3 delivery)', () => {
   it('reports availability: needs mail configured and an address', async () => {
     expect(await setup({ configured: false }).email.get('u1')).toEqual({ reports: true, address: 'a@b.com', available: false });
   });
+  it('sends an alert email without the reports opt-in', async () => {
+    const { email, mailer } = setup({ opted: false });
+    expect(await email.deliverAlert('u1', 'NSE:A crosses 100', 'Breakout')).toBe('sent');
+    expect(mailer.send).toHaveBeenCalledWith('a@b.com', 'NSE:A crosses 100', 'Breakout\n\nOpen the app: https://app.test');
+    expect(await setup({ address: null }).email.deliverAlert('u1', 't', null)).toBe('no-address');
+    expect(await setup({ configured: false }).email.deliverAlert('u1', 't', null)).toBe('not-configured');
+    expect(await setup({ sent: 'failed' }).email.deliverAlert('u1', 't', null)).toBe('failed');
+  });
+  it('limits alert emails to one a minute per user', async () => {
+    const limited = setup({ gate: false });
+    expect(await limited.email.deliverAlert('u1', 't', null)).toBe('rate-limited');
+    expect(limited.gate.open).toHaveBeenCalledWith('alert-mail:u1', 60_000);
+    expect(limited.mailer.send).not.toHaveBeenCalled();
+  });
 });
