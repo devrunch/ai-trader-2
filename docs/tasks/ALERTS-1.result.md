@@ -91,9 +91,9 @@ None.
 - Cap serialisation, watcher reload and readiness assume one API instance.
 - Existing `LiveSubscriptions` lease leak: acquires per subscription, releases once per instrument.
 - Not tried in a real browser against the API.
-- Manager: `architecture/` and `docs/TODO.md` need the new module, routes and readiness check.
+- Manager: `architecture/` needs the new module, routes and readiness check.
 
-## Wording for owner
+## Wording (owner-approved 2026-12-30)
 
 Rendered as given from the server: alert titles and fire text (crosses above/below, enters/exits a–b, moves up N% in 15m, `News: …`, `Event: …`), `This alert has expired. Edit it to start it again.`, `Alert not found`.
 
