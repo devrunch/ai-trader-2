@@ -8,8 +8,14 @@ const MINUTE_MS = 60_000;
 const NO_DATA_MS = 20 * MINUTE_MS;
 const minuteOf = (at: number): number => Math.floor(at / MINUTE_MS) * MINUTE_MS;
 
-/** `lastCheckedAt` is the data cursor here: it moves only past minutes that were read. */
-const since = (alert: Alert): number => minuteOf(alert.lastCheckedAt ?? alert.createdAt);
+/**
+ * The first minute not judged yet. `lastCheckedAt` is the start of the first unread minute when the replay wrote it, and mid-minute when
+ * a live update did; a minute already begun at the judged point is skipped, as its high and low may predate the stored side.
+ */
+function since(ctx: RunContext, alert: Alert): number {
+  const judged = Math.max(alert.lastCheckedAt ?? 0, ctx.tick.lastUpdateAt(alert.id) ?? 0);
+  return judged < alert.createdAt ? minuteOf(alert.createdAt) : Math.ceil(judged / MINUTE_MS) * MINUTE_MS;
+}
 
 /** The open time of the alert's own interval bar holding `at`; `at` itself for an alert without one. */
 export function alertBarTime(minutes: Pick<Readers['minutes'], 'barTime'>, condition: Alert['condition'], at: number): number {
@@ -28,7 +34,8 @@ function observation(ctx: RunContext, alert: Alert, bar: MinuteBar): Observation
 const waitingOn = (alert: Alert): Alert => alert.waiting ? alert : { ...alert, waiting: true };
 
 function replay(ctx: RunContext, alert: Alert, bars: MinuteBar[], quiet: boolean): Outcome {
-  const fresh = bars.filter(b => b.time >= since(alert));
+  const from = since(ctx, alert);
+  const fresh = bars.filter(b => b.time >= from);
   const newest = fresh.at(-1);
   if (!newest) return replayed(ctx, alert, quiet ? waitingOn(alert) : alert, []);
   let current = alert;
@@ -47,7 +54,7 @@ function replay(ctx: RunContext, alert: Alert, bars: MinuteBar[], quiet: boolean
 /** Price levels of one symbol, judged over the completed minutes each alert has not seen. */
 export async function replayPrices(ctx: RunContext, symbol: string, alerts: Alert[]): Promise<Outcome[]> {
   const recent = ctx.now - NO_DATA_MS;
-  const from = Math.min(minuteOf(recent), ...alerts.map(since));
+  const from = Math.min(minuteOf(recent), ...alerts.map(a => since(ctx, a)));
   const bars = (await ctx.readers.minutes.window([symbol], from, minuteOf(ctx.now), ctx.signal)).get(symbol) ?? [];
   const quiet = ctx.readers.minutes.marketOpen(symbol, ctx.now) && !bars.some(b => b.time >= minuteOf(recent));
   return alerts.map(a => replay(ctx, a, bars, quiet));

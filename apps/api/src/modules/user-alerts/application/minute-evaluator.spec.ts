@@ -146,6 +146,29 @@ describe('MinuteEvaluator price alerts', () => {
     expect(h.publish).toHaveBeenCalledWith({ userId: 'u1', alertId: 'a' });
   });
 
+  const down: AlertCondition = { kind: 'price-cross', symbol: 'NSE:A', direction: 'down', level: 100 };
+  // 99 then 101 inside one minute: the live path saved side above, and the minute's low is still 99.
+  const judged = minuteBar(minute(3), 99, 101);
+
+  it('does not refire a crossing the live path already judged when the symbol goes quiet', async () => {
+    const h = setup([alert('a', down, { eval: { side: 'above', lastValue: 101 }, lastCheckedAt: minute(10) + 30_000 })],
+      { path: 'tick', lastUpdateAt: minute(3) + 30_000 });
+    h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [judged]]]));
+    await h.run();
+    expect(h.fire).not.toHaveBeenCalled();
+    expect(h.saved).toEqual([]);
+  });
+
+  it('does not replay the save minute after a restart', async () => {
+    const h = setup([alert('a', down, { eval: { side: 'above', lastValue: 101 }, lastCheckedAt: minute(3) + 30_000 })], { path: 'tick' });
+    h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [judged]]]));
+    await h.run();
+    expect(h.fire).not.toHaveBeenCalled();
+    h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [judged, minuteBar(minute(2), 101, 99)]]]));
+    await h.run();
+    expect(h.fire).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ barTime: minute(2) }), { caughtUp: true });
+  });
+
   it('skips a tick alert the live path updated within 2 minutes', async () => {
     const h = setup([alert('a', level)], { path: 'tick', lastUpdateAt: NOW - 120_000 });
     await h.run();
@@ -192,7 +215,7 @@ describe('MinuteEvaluator price alerts', () => {
   });
 
   it('keeps a delivered fire but no notice when a user change won the save', async () => {
-    const h = setup([alert('a', level, { eval: { side: 'below', lastValue: 99 } })], { saved: false, path: 'tick' });
+    const h = setup([alert('a', level, { eval: { side: 'below', lastValue: 99 }, lastCheckedAt: minute(1) })], { saved: false, path: 'tick' });
     h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(1), 99, 101)]]]));
     const res = await h.run();
     expect(h.store.saveEvaluation).toHaveBeenCalledWith(expect.anything(), NOW - 3_600_000);
