@@ -24,7 +24,7 @@ const bars = (n: number): Bar[] => Array.from({ length: n }, (_, i) => bar((i + 
 const series = (values: (number | null)[], id = 'rsi'): Series => ({ times: values.map((_, i) => (i + 1) * 1000), plots: [{ id, values }] });
 const minuteBar = (time: number, open: number, close: number, high = Math.max(open, close), low = Math.min(open, close)): MinuteBar => ({ time, open, high, low, close });
 
-function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?: number | null; saved?: boolean } = {}) {
+function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?: number | null; judgedThrough?: number; saved?: boolean } = {}) {
   const saved: Alert[] = [];
   const rows = [...alerts];
   const store: Pick<AlertStore, 'active' | 'saveEvaluation'> = {
@@ -37,7 +37,8 @@ function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?:
     }),
   };
   const fire = vi.fn<FireSink['fire']>(() => Promise.resolve(true));
-  const tick: TickPaths = { pathOf: () => opts.path ?? 'minute', lastUpdateAt: () => opts.lastUpdateAt ?? null };
+  const tick: TickPaths = { pathOf: () => opts.path ?? 'minute', lastUpdateAt: () => opts.lastUpdateAt ?? null,
+    judgedThrough: () => opts.judgedThrough ?? null };
   const readers = {
     bars: { bars: vi.fn<Readers['bars']['bars']>(() => Promise.resolve({ bars: bars(2), forming: null })) },
     series: { onBars: vi.fn<Readers['series']['onBars']>(() => Promise.resolve(series([50, 75]))) },
@@ -152,11 +153,21 @@ describe('MinuteEvaluator price alerts', () => {
 
   it('does not refire a crossing the live path already judged when the symbol goes quiet', async () => {
     const h = setup([alert('a', down, { eval: { side: 'above', lastValue: 101 }, lastCheckedAt: minute(10) + 30_000 })],
-      { path: 'tick', lastUpdateAt: minute(3) + 30_000 });
+      { path: 'tick', lastUpdateAt: minute(3) + 30_000, judgedThrough: minute(3) + 1 });
     h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [judged]]]));
     await h.run();
     expect(h.fire).not.toHaveBeenCalled();
     expect(h.saved).toEqual([]);
+  });
+
+  it('replays the unjudged delayed minutes after a US feed outage', async () => {
+    // Bars run 15 minutes behind the clock: the last one judged opened at minute(18), the last update arrived 3 minutes ago.
+    const h = setup([alert('a', down, { eval: { side: 'above', lastValue: 101 }, lastCheckedAt: null, createdAt: NOW - 5 * MIN })],
+      { path: 'tick', lastUpdateAt: NOW - 3 * MIN, judgedThrough: minute(18) + 1 });
+    h.readers.minutes.window.mockResolvedValue(new Map([['NSE:A', [minuteBar(minute(18), 99, 101), minuteBar(minute(17), 101, 99)]]]));
+    await h.run();
+    expect(h.fire).toHaveBeenCalledTimes(1);
+    expect(h.fire).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ barTime: minute(17) }), { caughtUp: true });
   });
 
   it('does not replay the save minute after a restart', async () => {
@@ -317,7 +328,7 @@ describe('MinuteEvaluator other alerts', () => {
     const h = setup([alert('a', rsi('NSE:A', 70))]);
     const controller = new AbortController();
     h.readers.bars.bars.mockImplementation(() => { controller.abort(); return Promise.reject(new Error('aborted')); });
-    await expect(new MinuteEvaluator(h.store, h.readers, { fire: h.fire }, { pathOf: () => 'minute', lastUpdateAt: () => null }, () => NOW,
+    await expect(new MinuteEvaluator(h.store, h.readers, { fire: h.fire }, { pathOf: () => 'minute', lastUpdateAt: () => null, judgedThrough: () => null }, () => NOW,
       { changes: { publish: h.publish }, warn: h.warn }).run(controller.signal)).rejects.toThrow();
     expect(h.saved).toEqual([]);
   });

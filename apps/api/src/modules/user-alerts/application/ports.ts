@@ -49,8 +49,10 @@ export interface AlertPushPort {
 
 export interface TickPaths {
   pathOf(alertId: string): 'tick' | 'minute';
-  /** When the last live update for the alert was processed; in memory only. */
+  /** When the last live update for the alert was processed, by the wall clock: whether the live path is still fed. In memory only. */
   lastUpdateAt(alertId: string): number | null;
+  /** How far in market time the live path judged the alert: just inside the last judged bar. In memory only. */
+  judgedThrough(alertId: string): number | null;
 }
 
 export interface LiveBarUpdate {

@@ -55,7 +55,7 @@ function setup() {
   };
   const publish = vi.fn<(change: { userId: string; alertId: string }) => Promise<void>>(() => Promise.resolve());
   const warn = vi.fn<(message: string) => void>();
-  const tick: TickPaths = { pathOf: () => 'tick', lastUpdateAt: () => null };
+  const tick: TickPaths = { pathOf: () => 'tick', lastUpdateAt: () => null, judgedThrough: () => null };
   const clock = { now: NOW };
   let n = 0;
   const alerts = new UserAlerts(store, fires, { publish }, tick, {

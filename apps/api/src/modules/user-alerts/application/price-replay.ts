@@ -9,12 +9,14 @@ const NO_DATA_MS = 20 * MINUTE_MS;
 const minuteOf = (at: number): number => Math.floor(at / MINUTE_MS) * MINUTE_MS;
 
 /**
- * The first minute not judged yet. `lastCheckedAt` is the start of the first unread minute when the replay wrote it, and mid-minute when
- * a live update did; a minute already begun at the judged point is skipped, as its high and low may predate the stored side.
+ * The first minute not judged yet, in market time: feeds may run behind the clock. `lastCheckedAt` is the start of the first unread minute
+ * when the replay wrote it, and inside the judged bar when a live update did; that minute is skipped, as its high and low may predate the
+ * stored side.
  */
 function since(ctx: RunContext, alert: Alert): number {
-  const judged = Math.max(alert.lastCheckedAt ?? 0, ctx.tick.lastUpdateAt(alert.id) ?? 0);
-  return judged < alert.createdAt ? minuteOf(alert.createdAt) : Math.ceil(judged / MINUTE_MS) * MINUTE_MS;
+  const judged = Math.max(alert.lastCheckedAt ?? 0, ctx.tick.judgedThrough(alert.id) ?? 0);
+  // A delayed bar judged after the alert was made opened before it, so `createdAt` only bounds an alert never judged.
+  return judged === 0 ? minuteOf(alert.createdAt) : Math.ceil(judged / MINUTE_MS) * MINUTE_MS;
 }
 
 /** The open time of the alert's own interval bar holding `at`; `at` itself for an alert without one. */

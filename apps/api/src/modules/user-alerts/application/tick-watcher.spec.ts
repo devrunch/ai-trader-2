@@ -159,12 +159,12 @@ describe('TickWatcher updates', () => {
     expect(h.fire).not.toHaveBeenCalled();
   });
 
-  it('fires then saves, advancing lastCheckedAt', async () => {
+  it('fires then saves, moving lastCheckedAt into the judged bar', async () => {
     const h = setup([every()]);
     await h.watcher.start();
     await h.tick('NSE:A', 101);
     expect(h.fire).toHaveBeenCalledWith(expect.objectContaining({ fireCount: 1 }), expect.objectContaining({ key: 's:1:below', value: 101, barTime: T }), { caughtUp: false });
-    expect(h.saveEvaluation).toHaveBeenCalledWith(expect.objectContaining({ eval: { side: 'above', lastValue: 101 }, lastCheckedAt: NOW }), NOW - 3_600_000);
+    expect(h.saveEvaluation).toHaveBeenCalledWith(expect.objectContaining({ eval: { side: 'above', lastValue: 101 }, lastCheckedAt: T + 1 }), NOW - 3_600_000);
   });
 
   it('fires an every-time alert once per new extreme, not on the bar\'s running high', async () => {
@@ -251,6 +251,22 @@ describe('TickWatcher updates', () => {
     void h.watcher.changed({ userId: 'u1', alertId: 'a' });
     await h.tick('NSE:A', 101);
     expect(h.fire).not.toHaveBeenCalled();
+  });
+
+  it('reports the bar each alert was judged through, in market time', async () => {
+    const h = setup([every()]);
+    await h.watcher.start();
+    expect(h.watcher.judgedThrough('a')).toBeNull();
+    await h.tick('NSE:A', 99, { time: T - 15 * MIN });
+    expect(h.watcher.judgedThrough('a')).toBe(T - 15 * MIN + 1);
+  });
+
+  it('does not count a bar as judged when its fire was not delivered', async () => {
+    const h = setup([every()]);
+    await h.watcher.start();
+    h.fire.mockRejectedValueOnce(new Error('sink down'));
+    await h.tick('NSE:A', 101);
+    expect(h.watcher.judgedThrough('a')).toBeNull();
   });
 
   it('reports the time of the last processed update', async () => {

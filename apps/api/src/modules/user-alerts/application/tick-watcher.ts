@@ -26,6 +26,8 @@ export class TickWatcher implements TickPaths {
   /** Alert id to symbol, for alerts on the tick path. */
   private readonly ticked = new Map<string, string>();
   private bySymbol = new Map<string, string[]>();
+  /** Alert id to the market time it was judged through. */
+  private readonly judged = new Map<string, number>();
   /** Fired or changed in memory but not yet stored. */
   private readonly unsaved = new Set<string>();
   private readonly leases: TickLeases;
@@ -70,6 +72,10 @@ export class TickWatcher implements TickPaths {
     return symbol === undefined ? null : this.leases.lastAt(symbol);
   }
 
+  judgedThrough(alertId: string): number | null {
+    return this.judged.get(alertId) ?? null;
+  }
+
   stop(): Promise<void> {
     this.stopped = true;
     return this.mutate(async () => {
@@ -97,6 +103,7 @@ export class TickWatcher implements TickPaths {
   private forget(id: string): void {
     this.held.delete(id);
     this.ticked.delete(id);
+    this.judged.delete(id);
     this.unsaved.delete(id);
   }
 
@@ -166,7 +173,10 @@ export class TickWatcher implements TickPaths {
     // An undelivered fire keeps the old state, so a later update finds it again.
     if (fire && !await this.deliver(after, fire)) return;
     this.held.set(id, after);
-    if (fire || differs(before, after) || this.unsaved.has(id)) await this.save({ ...after, lastCheckedAt: now });
+    // Inside the bar, so the replay starts with the next minute.
+    const through = bar.time + 1;
+    this.judged.set(id, through);
+    if (fire || differs(before, after) || this.unsaved.has(id)) await this.save({ ...after, lastCheckedAt: through });
   }
 
   private async deliver(alert: Alert, fire: Fired): Promise<boolean> {
