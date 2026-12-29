@@ -8,8 +8,11 @@ import { ChatActionsContext } from './chat-actions';
 import { ChatAskContext, ChatViewCard, CustomViewFrame } from './chat-view';
 
 const posted: unknown[] = [];
+const created = { id: '00000000-0000-4000-8000-000000000001', title: 't', condition: { kind: 'price-cross', symbol: 'NSE:TCS', direction: 'up', level: 1 }, frequency: 'once',
+  expiry: '30d', note: null, channels: { sound: true, email: false }, state: 'active', path: 'tick', waiting: false, lastError: null, fireCount: 0, lastFiredAt: null,
+  expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z' };
 const server = setupServer(
-  http.post('*/v1/agent/tasks/alerts', async ({ request }) => { posted.push(await request.json()); return HttpResponse.json({}, { status: 201 }); }),
+  http.post('*/v1/alerts', async ({ request }) => { posted.push(await request.json()); return HttpResponse.json(created, { status: 201 }); }),
   http.get('*/v1/bars', () => HttpResponse.json({ symbol: 'NSE:TCS', interval: '1D', bars: [] })),
 );
 beforeAll(() => { server.listen(); });
@@ -43,7 +46,7 @@ it('draws the figures and the comparison and runs each kind of button', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Place it' }));
   expect(ask).toHaveBeenCalledWith('Place the TCS trade');
   fireEvent.click(screen.getByRole('button', { name: 'Alert above 3,450' }));
-  await waitFor(() => { expect(posted).toEqual([{ trigger: { kind: 'price', symbol: 'NSE:TCS', op: 'above', value: 3450 }, repeat: false, note: 'Set from a reply' }]); });
+  await waitFor(() => { expect(posted).toEqual([{ condition: { kind: 'price-cross', symbol: 'NSE:TCS', direction: 'up', level: 3450 }, frequency: 'once', expiry: '30d', channels: { sound: true, email: false }, note: 'Set from a reply' }]); });
 });
 
 it('runs a custom view sandboxed and only acts on a valid request the user confirms', () => {

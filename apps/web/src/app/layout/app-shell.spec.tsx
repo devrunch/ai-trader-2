@@ -15,7 +15,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const push = { notificationId: null, alertId: ID, fireId: ID, title: 'Alert hit', body: null, symbol: null, interval: null, sound: false };
 
 let me: 'ok' | 'signed-out' | 'blip' = 'ok';
-const server = setupServer(http.get('/api/v1/auth/me', () => me === 'ok' ? HttpResponse.json({ user: { id: ID, username: 'u', role: 'user' } })
+const server = setupServer(http.get('*/v1/alerts/fires', () => HttpResponse.json({ items: [], unseen: 0 })), http.get('/api/v1/auth/me', () => me === 'ok' ? HttpResponse.json({ user: { id: ID, username: 'u', role: 'user' } })
   : me === 'blip' ? HttpResponse.error() : HttpResponse.json({ code: 'UNAUTHORIZED', message: 'Sign in', requestId: 'r' }, { status: 401 })));
 
 let handlers: Map<string, (payload?: unknown) => void>;

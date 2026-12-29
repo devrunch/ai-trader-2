@@ -10,7 +10,10 @@ import { TradePlanCard } from './trade-plan-card';
 vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: unknown }) => children }));
 
 const posted: unknown[] = [];
-const server = setupServer(http.post('*/v1/agent/tasks/alerts', async ({ request }) => { posted.push(await request.json()); return HttpResponse.json({}, { status: 201 }); }));
+const created = { id: '00000000-0000-4000-8000-000000000001', title: 't', condition: { kind: 'price-cross', symbol: 'NSE:TCS', direction: 'up', level: 1 }, frequency: 'once',
+  expiry: '30d', note: null, channels: { sound: true, email: false }, state: 'active', path: 'tick', waiting: false, lastError: null, fireCount: 0, lastFiredAt: null,
+  expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z' };
+const server = setupServer(http.post('*/v1/alerts', async ({ request }) => { posted.push(await request.json()); return HttpResponse.json(created, { status: 201 }); }));
 beforeAll(() => { server.listen(); });
 afterEach(() => { cleanup(); server.resetHandlers(); posted.length = 0; });
 afterAll(() => { server.close(); });
@@ -50,7 +53,7 @@ it('sets a price alert at the stop and at target 1', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Alert at stop and T1' }));
   await waitFor(() => { expect(screen.getByRole('button', { name: 'Alerts set' })).toBeTruthy(); });
   expect(posted).toEqual([
-    expect.objectContaining({ trigger: { kind: 'price', symbol: 'NSE:RELIANCE', op: 'below', value: 1331.2 } }),
-    expect.objectContaining({ trigger: { kind: 'price', symbol: 'NSE:RELIANCE', op: 'above', value: 1344 } }),
+    { condition: { kind: 'price-cross', symbol: 'NSE:RELIANCE', direction: 'down', level: 1331.2 }, frequency: 'once', expiry: '30d', channels: { sound: true, email: false }, note: "NSE:RELIANCE hit the plan's stop" },
+    { condition: { kind: 'price-cross', symbol: 'NSE:RELIANCE', direction: 'up', level: 1344 }, frequency: 'once', expiry: '30d', channels: { sound: true, email: false }, note: 'NSE:RELIANCE reached target 1' },
   ]);
 });

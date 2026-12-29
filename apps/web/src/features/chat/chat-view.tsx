@@ -1,8 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { z } from 'zod';
-import { BarsResponseSchema, ViewActionSchema, type ChatView, type CustomView, type ViewAction, type ViewBlock } from '@aitrader/contracts';
+import { BarsResponseSchema, UserAlertCreateSchema, ViewActionSchema, type ChatView, type CustomView, type ViewAction, type ViewBlock } from '@aitrader/contracts';
 import { apiFetch } from '../../shared/api';
+import { useCreateAlert } from '../alerts';
 import { Button } from '../../shared/ui/button';
 import { useChatActions } from './chat-actions';
 import { ChatMarkdown } from './markdown';
@@ -17,13 +17,11 @@ const ticker = (s: string) => s.split(':')[1] ?? s;
 function useViewAction() {
   const host = useChatActions();
   const ask = useContext(ChatAskContext);
-  const client = useQueryClient();
-  const alert = useMutation({ mutationFn: (a: Extract<ViewAction, { type: 'set-alert' }>) => apiFetch('/v1/agent/tasks/alerts', { method: 'POST', schema: z.unknown(),
-    body: { trigger: { kind: 'price', symbol: a.symbol, op: a.op, value: a.value }, repeat: false, note: 'Set from a reply' } }),
-    onSettled: () => client.invalidateQueries({ queryKey: ['agent', 'tasks'] }) });
+  const alert = useCreateAlert();
   const run = (a: ViewAction) => {
     if (a.type === 'open-symbol') host.openSymbol(a.symbol, a.interval);
-    else if (a.type === 'set-alert') alert.mutate(a);
+    else if (a.type === 'set-alert') alert.mutate(UserAlertCreateSchema.parse({
+      condition: { kind: 'price-cross', symbol: a.symbol, direction: a.op === 'above' ? 'up' : 'down', level: a.value }, note: 'Set from a reply' }));
     else ask?.(a.text);
   };
   return { run, alert };

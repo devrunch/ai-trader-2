@@ -9,7 +9,7 @@ import { Wordmark } from '../../shared/ui/brand-mark';
 import { ThemeToggle } from '../../shared/ui/theme-toggle';
 import { ChatPanel } from '../chat';
 import { DeskRunPane } from '../desk';
-import { TaskList } from '../alerts';
+import { TaskList } from './task-list';
 import { FocusPanel } from './focus-panel';
 import { focusFrom } from './focus-symbols';
 

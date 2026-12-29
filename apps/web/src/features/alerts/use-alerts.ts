@@ -41,7 +41,7 @@ export function useUpdateAlert() {
   return useAlertMutation(({ id, body }: { id: string; body: UserAlertUpdate }) => apiFetch(`${path}/${id}`, { schema: UserAlertSchema, method: 'PUT', body }));
 }
 
-export type AlertAction =
+type AlertAction =
   | { verb: 'pause' | 'resume' | 'copy' | 'delete'; id: string }
   | { verb: 'bulk'; body: UserAlertBulk };
 
