@@ -1,4 +1,5 @@
 import type { NotificationDto } from '@aitrader/contracts';
+import type { DeliveryResult } from './email-reports';
 
 type NotificationKind = NotificationDto['kind'];
 export interface NewNotification { userId: string; kind: NotificationKind; title: string; body?: string | null; link?: { threadId?: string; symbol?: string } | null;
@@ -7,7 +8,7 @@ export interface NewNotification { userId: string; kind: NotificationKind; title
 /** Delivers a report or an alert by email. */
 export interface ReportDelivery {
   deliver(userId: string, title: string, body: string | null): Promise<unknown>;
-  deliverAlert(userId: string, title: string, body: string | null): Promise<unknown>;
+  deliverAlert(userId: string, title: string, body: string | null): Promise<DeliveryResult>;
 }
 export interface NotificationStore {
   insert(row: NewNotification & { id: string }): Promise<void>;
@@ -32,7 +33,9 @@ export class Notifications {
     const saved = await this.store.insert({ userId: n.userId, kind: n.kind, ...(n.link === undefined ? {} : { link: n.link }), title, body, id })
       .then(() => id, failed('notification not saved'));
     if (n.email && this.email) await this.email.deliver(n.userId, title, body).catch(failed('report email failed'));
-    if (n.emailAlert && this.email) await this.email.deliverAlert(n.userId, title, body).catch(failed('alert email failed'));
+    // Not awaited: a slow mail server must not hold up the push or later alerts.
+    if (n.emailAlert && this.email) void this.email.deliverAlert(n.userId, title, body)
+      .then(result => { if (result !== 'sent') this.env.warn(`alert email not sent (${result}): ${n.title}`); }, failed('alert email failed'));
     return saved;
   }
 

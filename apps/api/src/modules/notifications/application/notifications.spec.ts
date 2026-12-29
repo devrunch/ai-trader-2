@@ -49,4 +49,15 @@ describe('notifications', () => {
     await expect(failing.notify({ userId: 'u1', kind: 'alert', title: 'x', emailAlert: true })).resolves.toBe('n2');
     expect(warn).toHaveBeenCalledWith('alert email failed (Error): x');
   });
+
+  it('logs an alert email that was not sent', async () => {
+    const store = { insert: vi.fn().mockResolvedValue(undefined), list: vi.fn(), unread: vi.fn(), markRead: vi.fn() };
+    const warn = vi.fn();
+    const deliverAlert = vi.fn().mockResolvedValueOnce('no-address').mockResolvedValueOnce('sent');
+    const notifications = new Notifications(store, { id: () => 'n1', warn }, { deliver: vi.fn(), deliverAlert });
+    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'x', emailAlert: true });
+    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'y', emailAlert: true });
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('alert email not sent (no-address): x'); });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
 });

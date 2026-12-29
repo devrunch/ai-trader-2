@@ -1,5 +1,6 @@
 import { AlertPushSchema, type AlertCondition } from '@aitrader/contracts';
 import { describe, expect, it, vi } from 'vitest';
+import { Notifications } from '../../notifications/application/index';
 import type { Alert } from '../domain/alert';
 import { AlertFirer } from './alert-firer';
 import type { AlertPushPort, FireStore } from './ports';
@@ -72,6 +73,18 @@ describe('AlertFirer', () => {
     expect(insert).toHaveBeenCalledWith(expect.objectContaining({ symbol: null, interval: null, body: null }));
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ link: null, body: null }));
   });
+
+  it('returns and pushes while the alert email is still pending', async () => {
+    const { insert, push, warn } = setup();
+    const store = { insert: vi.fn(() => Promise.resolve()), list: vi.fn(), unread: vi.fn(), markRead: vi.fn() };
+    const deliverAlert = vi.fn(() => new Promise<never>(() => undefined));
+    const notifications = new Notifications(store, { id: () => NOTIFICATION_ID, warn }, { deliver: vi.fn(), deliverAlert });
+    await expect(notifications.notify({ userId: 'u1', kind: 'alert', title: 't', emailAlert: true })).resolves.toBe(NOTIFICATION_ID);
+    const firer = new AlertFirer({ insert }, notifications, { push }, { id: () => FIRE_ID, clock: () => NOW, warn });
+    await expect(firer.fire(alert({ channels: { sound: true, email: true } }), fire, live)).resolves.toBe(true);
+    expect(push).toHaveBeenCalledWith('u1', expect.objectContaining({ notificationId: NOTIFICATION_ID }));
+    expect(deliverAlert).toHaveBeenCalledTimes(2);
+  }, 2000);
 
   it('still saves the fire when the push fails', async () => {
     const { firer, insert, push, warn } = setup();
