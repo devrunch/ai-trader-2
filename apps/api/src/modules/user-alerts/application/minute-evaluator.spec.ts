@@ -38,7 +38,7 @@ function setup(alerts: Alert[], opts: { path?: 'tick' | 'minute'; lastUpdateAt?:
   };
   const fire = vi.fn<FireSink['fire']>(() => Promise.resolve(true));
   const tick: TickPaths = { pathOf: () => opts.path ?? 'minute', lastUpdateAt: () => opts.lastUpdateAt ?? null,
-    judgedThrough: () => opts.judgedThrough ?? null };
+    judgedThrough: () => opts.judgedThrough ?? null, overCap: () => false };
   const readers = {
     bars: { bars: vi.fn<Readers['bars']['bars']>(() => Promise.resolve({ bars: bars(2), forming: null })) },
     series: { onBars: vi.fn<Readers['series']['onBars']>(() => Promise.resolve(series([50, 75]))) },
@@ -328,7 +328,7 @@ describe('MinuteEvaluator other alerts', () => {
     const h = setup([alert('a', rsi('NSE:A', 70))]);
     const controller = new AbortController();
     h.readers.bars.bars.mockImplementation(() => { controller.abort(); return Promise.reject(new Error('aborted')); });
-    await expect(new MinuteEvaluator(h.store, h.readers, { fire: h.fire }, { pathOf: () => 'minute', lastUpdateAt: () => null, judgedThrough: () => null }, () => NOW,
+    await expect(new MinuteEvaluator(h.store, h.readers, { fire: h.fire }, { pathOf: () => 'minute', lastUpdateAt: () => null, judgedThrough: () => null, overCap: () => false }, () => NOW,
       { changes: { publish: h.publish }, warn: h.warn }).run(controller.signal)).rejects.toThrow();
     expect(h.saved).toEqual([]);
   });

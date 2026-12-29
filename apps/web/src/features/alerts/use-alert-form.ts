@@ -6,7 +6,11 @@ import { useCreateAlert, useUpdateAlert } from './use-alerts';
 
 export function useAlertForm({ symbol, interval, editing, onDone }: { symbol: string; interval: Interval; editing: UserAlert | null; onDone: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => (editing ? draftOf(editing) : EMPTY_DRAFT));
-  const catalog = useIndicatorCatalog().data ?? [];
+  const indicators = useIndicatorCatalog();
+  const catalog = indicators.data ?? [];
+  // These kinds cannot be built until the catalogue names the indicator's settings and plots.
+  const needsCatalog = draft.kind === 'indicator-value' || draft.kind === 'indicator-plots' || draft.kind === 'price-indicator';
+  const missing = needsCatalog && !indicators.data ? (indicators.isError && !indicators.isFetching ? 'error' as const : 'loading' as const) : null;
   const create = useCreateAlert();
   const update = useUpdateAlert();
   const body = buildAlert(draft, { symbol, interval, catalog, base: editing?.condition });
@@ -19,7 +23,7 @@ export function useAlertForm({ symbol, interval, editing, onDone }: { symbol: st
     if (editing) update.mutate({ id: editing.id, body }, { onSuccess: saved });
     else create.mutate(body, { onSuccess: saved });
   };
-  return { draft, set, catalog, submit, valid: body !== null, pending: create.isPending || update.isPending, error: create.error ?? update.error,
+  return { draft, set, catalog, missing, retryCatalog: () => { void indicators.refetch(); }, submit, valid: body !== null, pending: create.isPending || update.isPending, error: create.error ?? update.error,
     symbol: draft.symbol ?? symbol, interval: draft.interval ?? interval };
 }
 export type AlertFormState = ReturnType<typeof useAlertForm>;

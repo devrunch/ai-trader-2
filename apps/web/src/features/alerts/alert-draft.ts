@@ -13,14 +13,15 @@ export interface Draft {
   mode: 'enters' | 'exits'; low: string; high: string; percent: string; minutes: string;
   indicatorId: string; plot: string; otherPlot: string; value: string; inputs: Record<string, string | boolean>;
   kinds: DivergenceKind[]; market: (typeof MARKETS)[number]; symbols: string; keywords: string; newsImpact: 'high' | 'medium' | 'low';
-  countries: string; title: string; eventImpact: 'High' | 'Medium' | 'Low';
-  frequency: AlertFrequency; expiry: AlertExpiry; note: string; sound: boolean; email: boolean;
+  countries: string; title: string; eventImpact: 'High' | 'Medium' | 'Low'; afterMinutes: string;
+  /** Null until chosen: the kind's usual one applies. */
+  frequency: AlertFrequency | null; expiry: AlertExpiry; note: string; sound: boolean; email: boolean;
 }
 
 export const EMPTY_DRAFT: Draft = {
   kind: 'price-cross', symbol: null, interval: null, direction: 'up', level: '', mode: 'enters', low: '', high: '', percent: '', minutes: '15',
   indicatorId: '', plot: '', otherPlot: '', value: '', inputs: {}, kinds: ['regular-bullish'], market: 'all', symbols: '', keywords: '', newsImpact: 'medium',
-  countries: '', title: '', eventImpact: 'High', frequency: 'once', expiry: '30d', note: '', sound: true, email: false,
+  countries: '', title: '', eventImpact: 'High', afterMinutes: '5', frequency: null, expiry: '30d', note: '', sound: true, email: false,
 };
 
 const text = (value: number | undefined): string => (value === undefined ? '' : String(value));
@@ -37,7 +38,7 @@ function conditionDraft(c: AlertCondition): Partial<Draft> {
     case 'price-indicator': return { indicatorId: c.indicator.id, inputs: stringInputs(c.indicator.inputs), plot: c.plot ?? '', direction: c.direction };
     case 'macd-divergence': return { kinds: c.kinds, inputs: stringInputs(c.macd) };
     case 'news': return { market: MARKETS.find(m => m === c.markets[0]) ?? 'all', symbols: c.symbols.join(', '), keywords: c.keywords.join(', '), newsImpact: c.minImpact };
-    case 'event': return { countries: c.countries.join(', '), title: c.title ?? '', eventImpact: c.minImpact };
+    case 'event': return { countries: c.countries.join(', '), title: c.title ?? '', eventImpact: c.minImpact, afterMinutes: text(c.afterMinutes) };
   }
 }
 
@@ -50,7 +51,11 @@ export function draftOf(alert: UserAlert): Draft {
 /** Per-bar frequencies need candles, which moves, divergences, news and events do not offer. */
 export const frequenciesFor = (kind: ConditionKind): readonly AlertFrequency[] =>
   (kind === 'price-move' || kind === 'macd-divergence' || kind === 'news' || kind === 'event' ? ['once', 'every-time'] : ALERT_FREQUENCIES);
-export const frequencyOf = (draft: Draft): AlertFrequency => (frequenciesFor(draft.kind).includes(draft.frequency) ? draft.frequency : 'once');
+export function frequencyOf({ kind, frequency }: Draft): AlertFrequency {
+  if (frequency && frequenciesFor(kind).includes(frequency)) return frequency;
+  // A news or event alert is a standing watch: it repeats unless told otherwise.
+  return kind === 'news' || kind === 'event' ? 'every-time' : 'once';
+}
 export const perBar = (frequency: AlertFrequency): boolean => frequency === 'once-per-bar' || frequency === 'once-per-bar-close';
 
 export interface IndicatorChoice { definition: IndicatorDefinition | undefined; choices: IndicatorDefinition[]; plot: string; otherPlot: string }
@@ -119,7 +124,8 @@ function condition(draft: Draft, context: BuildContext): unknown {
       const markets = base?.kind === 'news' && base.markets[0] === draft.market ? base.markets : [draft.market];
       return { ...base, kind: draft.kind, markets, symbols: list(draft.symbols).map(s => s.toUpperCase()), keywords: list(draft.keywords), minImpact: draft.newsImpact };
     }
-    case 'event': return { ...base, kind: draft.kind, countries: list(draft.countries).map(c => c.toUpperCase()), title: draft.title.trim() || undefined, minImpact: draft.eventImpact };
+    case 'event': return { ...base, kind: draft.kind, countries: list(draft.countries).map(c => c.toUpperCase()), title: draft.title.trim() || undefined,
+      minImpact: draft.eventImpact, afterMinutes: num(draft.afterMinutes) };
   }
 }
 

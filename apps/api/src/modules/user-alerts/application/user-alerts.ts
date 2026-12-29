@@ -5,7 +5,10 @@ import { describeCondition } from '../domain/describe';
 import { EXPIRY_MS, isTickCondition, MAX_ACTIVE_PER_USER } from '../domain/limits';
 import type { AlertChange, AlertChanges, AlertStore, FireStore, TickPaths } from './ports';
 
-interface UserAlertsEnv { clock: () => number; id: () => string; warn: (message: string) => void }
+interface UserAlertsEnv {
+  clock: () => number; id: () => string; warn: (message: string) => void;
+  tickSymbolsPerUser: number; evaluatorStale: () => boolean;
+}
 type AlertChangeListener = (change: AlertChange) => void | Promise<void>;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -116,7 +119,8 @@ export class UserAlerts {
     const alerts = await this.store.list(userId);
     const counts: Record<AlertState, number> = { active: 0, paused: 0, fired: 0, expired: 0 };
     for (const state of ALERT_STATES) counts[state] = alerts.filter(a => a.state === state).length;
-    return { items: alerts.map(a => this.toDto(a)), counts };
+    const { evaluatorStale, tickSymbolsPerUser } = this.env;
+    return { items: alerts.map(a => this.toDto(a)), counts, evaluatorStale: evaluatorStale(), tickSymbolsPerUser };
   }
 
   async fires(userId: string, opts: { alertId?: string; limit: number }): Promise<UserAlertFires> {
@@ -174,7 +178,7 @@ export class UserAlerts {
     return {
       id: a.id, title: describeCondition(a.condition), condition: a.condition, frequency: a.frequency, expiry: a.expiry, note: a.note,
       channels: a.channels, state: a.state, path: isTickCondition(a.condition) ? this.tickPaths.pathOf(a.id) : 'minute',
-      waiting: a.waiting, lastError: a.lastError, fireCount: a.fireCount,
+      overCap: this.tickPaths.overCap(a.id), waiting: a.waiting, lastError: a.lastError, fireCount: a.fireCount,
       lastFiredAt: a.lastFiredAt === null ? null : iso(a.lastFiredAt), expiresAt: iso(a.expiresAt), createdAt: iso(a.createdAt),
     };
   }

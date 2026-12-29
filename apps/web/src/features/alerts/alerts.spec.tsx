@@ -9,7 +9,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const priceCross = { kind: 'price-cross', symbol: 'NSE:INFY', direction: 'up', level: 1500 };
 const alert = (n: number, patch: Record<string, unknown> = {}) => ({ id: id(n), title: `alert ${String(n)}`, condition: priceCross, frequency: 'once', expiry: '30d', note: null,
   channels: { sound: true, email: false }, state: 'active', path: 'tick', waiting: false, lastError: null, fireCount: 0, lastFiredAt: null,
-  expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z', ...patch });
+  expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z', overCap: false, ...patch });
 const plot = (name: string, title: string) => ({ id: name, title, kind: 'line', color: 'blue', lineWidth: 1 });
 const indicator = (name: string, shortName: string, plots: unknown[], inputs: unknown[] = []) => ({ ref: `builtin:${name}@1`, id: name, version: 1, name: shortName, shortName,
   overlay: false, inputs, plots, levels: [] });
@@ -18,9 +18,10 @@ const catalog = [indicator('rsi', 'RSI', [plot('rsi', 'RSI')], [{ id: 'length', 
     { id: 'source', title: 'Source', type: 'source', default: 'close' }])];
 
 let items: Array<ReturnType<typeof alert>> = [];
+let stale = false;
 let sent: Array<{ method: string; path: string; body: unknown }> = [];
 const record = async (request: Request) => { sent.push({ method: request.method, path: new URL(request.url).pathname.replace('/api/v1/alerts', ''), body: await request.json().catch(() => null) }); };
-const list = () => HttpResponse.json({ items, counts: { active: items.filter(a => a.state === 'active').length, paused: items.filter(a => a.state === 'paused').length,
+const list = () => HttpResponse.json({ items, evaluatorStale: stale, tickSymbolsPerUser: 4, counts: { active: items.filter(a => a.state === 'active').length, paused: items.filter(a => a.state === 'paused').length,
   fired: items.filter(a => a.state === 'fired').length, expired: items.filter(a => a.state === 'expired').length } });
 const server = setupServer(
   http.get('*/v1/indicators', () => HttpResponse.json({ indicators: catalog })),
@@ -32,7 +33,7 @@ const server = setupServer(
   http.post('*/v1/alerts/bulk', async ({ request }) => { await record(request); return new HttpResponse(null, { status: 204 }); }),
 );
 beforeAll(() => { server.listen(); });
-beforeEach(() => { sent = []; items = [alert(1)]; });
+beforeEach(() => { sent = []; items = [alert(1)]; stale = false; });
 afterEach(() => { cleanup(); server.resetHandlers(); });
 afterAll(() => { server.close(); });
 
@@ -80,9 +81,6 @@ it.each([
   ['price-move', () => { set('Percent', '2'); }, { kind: 'price-move', symbol: 'NSE:RELIANCE', percent: 2, direction: 'up', minutes: 15 }],
   ['indicator-plots', () => {}, { kind: 'indicator-plots', symbol: 'NSE:RELIANCE', interval: '5', indicator: { id: 'macd', inputs: {} }, plot: 'macd', otherPlot: 'signal', direction: 'up' }],
   ['price-indicator', () => {}, { kind: 'price-indicator', symbol: 'NSE:RELIANCE', interval: '5', indicator: { id: 'rsi', inputs: {} }, direction: 'up' }],
-  ['news', () => { set('Market', 'india'); set('Keywords', 'rbi'); set('Minimum impact', 'high'); },
-    { kind: 'news', markets: ['india'], symbols: [], keywords: ['rbi'], minImpact: 'high' }],
-  ['event', () => { set('Countries', 'usd, eur'); }, { kind: 'event', countries: ['USD', 'EUR'], minImpact: 'High', afterMinutes: 5 }],
 ])('creates a %s alert', async (kind, fill, condition) => {
   await show();
   set('Condition', kind);
@@ -90,6 +88,54 @@ it.each([
   fill();
   submit();
   expect(await body()).toEqual({ condition, ...defaults });
+});
+
+it.each([
+  ['news', () => { set('Market', 'india'); set('Keywords', 'rbi'); set('Minimum impact', 'high'); },
+    { kind: 'news', markets: ['india'], symbols: [], keywords: ['rbi'], minImpact: 'high' }],
+  ['event', () => { set('Countries', 'usd, eur'); }, { kind: 'event', countries: ['USD', 'EUR'], minImpact: 'High', afterMinutes: 5 }],
+])('repeats a %s alert every time by default', async (kind, fill, condition) => {
+  await show();
+  set('Condition', kind);
+  fill();
+  submit();
+  expect(await body()).toEqual({ condition, ...defaults, frequency: 'every-time' });
+});
+
+it('sends the minutes to wait after an event release', async () => {
+  await show();
+  set('Condition', 'event');
+  set('Minutes after release', '15');
+  submit();
+  expect(await body()).toMatchObject({ condition: { kind: 'event', afterMinutes: 15 } });
+});
+
+it('shows the late banner when the evaluator is stale', async () => {
+  await show();
+  expect(screen.queryByText('Alerts are running late. They will catch up.')).toBeNull();
+  cleanup();
+  stale = true;
+  await show();
+  expect(screen.getByText('Alerts are running late. They will catch up.')).toBeDefined();
+});
+
+it('explains why an alert is checked every minute', async () => {
+  items = [alert(1, { path: 'minute', overCap: true }), alert(2, { path: 'minute' })];
+  await show();
+  expect(screen.getAllByText('Live checks are on for 4 symbols. This one is checked every minute.')).toHaveLength(1);
+});
+
+it('says why an indicator alert cannot be created while the catalogue is missing, and retries', async () => {
+  server.use(http.get('*/v1/indicators', () => HttpResponse.json({ code: 'INTERNAL', message: 'x', requestId: 'r' }, { status: 500 })));
+  await show();
+  set('Condition', 'indicator-value');
+  const retry = await screen.findByRole('button', { name: 'Retry' }, { timeout: 5000 });
+  expect(screen.getByText('Could not load indicators.')).toBeDefined();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Create' }).disabled).toBe(true);
+  server.resetHandlers();
+  fireEvent.click(retry);
+  expect(await screen.findAllByRole('option', { name: 'MACD' })).toBeDefined();
+  expect(screen.queryByText('Could not load indicators.')).toBeNull();
 });
 
 it('edits an alert, keeping the settings the form does not show', async () => {

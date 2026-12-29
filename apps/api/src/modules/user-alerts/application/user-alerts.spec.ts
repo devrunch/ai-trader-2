@@ -55,13 +55,15 @@ function setup() {
   };
   const publish = vi.fn<(change: { userId: string; alertId: string }) => Promise<void>>(() => Promise.resolve());
   const warn = vi.fn<(message: string) => void>();
-  const tick: TickPaths = { pathOf: () => 'tick', lastUpdateAt: () => null, judgedThrough: () => null };
+  const capped = new Set<string>();
+  const tick: TickPaths = { pathOf: () => 'tick', lastUpdateAt: () => null, judgedThrough: () => null, overCap: id => capped.has(id) };
+  const evaluator = { stale: false };
   const clock = { now: NOW };
   let n = 0;
   const alerts = new UserAlerts(store, fires, { publish }, tick, {
     clock: () => clock.now,
     id: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,
-    warn,
+    warn, tickSymbolsPerUser: 3, evaluatorStale: () => evaluator.stale,
   });
   const patch = (id: string, over: Partial<Alert>): void => {
     const row = rows.get(id);
@@ -69,7 +71,7 @@ function setup() {
     rows.set(id, { ...row, ...over });
   };
   const row = (id: string): Alert | undefined => rows.get(id);
-  return { alerts, store, publish, warn, clock, patch, row, fireRows, tick };
+  return { alerts, store, publish, warn, clock, patch, row, fireRows, tick, capped, evaluator };
 }
 
 const fill = async (alerts: UserAlerts, count: number): Promise<string[]> => {
@@ -79,6 +81,20 @@ const fill = async (alerts: UserAlerts, count: number): Promise<string[]> => {
 };
 
 const limitError = { code: 'CONFLICT', message: 'At most 200 active alerts.', details: { reason: 'LIMIT' } };
+
+describe('what the page is told about checking', () => {
+  it('reports a late evaluator, the live-symbol cap and which alerts the cap holds back', async () => {
+    const { alerts, capped, evaluator } = setup();
+    const first = await alerts.create('u1', priceInput());
+    const second = await alerts.create('u1', priceInput());
+    expect(await alerts.list('u1')).toMatchObject({ evaluatorStale: false, tickSymbolsPerUser: 3 });
+    capped.add(second.id);
+    evaluator.stale = true;
+    const list = await alerts.list('u1');
+    expect(list.evaluatorStale).toBe(true);
+    expect(Object.fromEntries(list.items.map(a => [a.id, a.overCap]))).toEqual({ [first.id]: false, [second.id]: true });
+  });
+});
 
 describe('create', () => {
   it('returns a contract-shaped active alert titled from its condition', async () => {

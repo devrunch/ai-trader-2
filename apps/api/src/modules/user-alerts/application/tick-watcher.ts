@@ -26,6 +26,7 @@ export class TickWatcher implements TickPaths {
   /** Alert id to symbol, for alerts on the tick path. */
   private readonly ticked = new Map<string, string>();
   private bySymbol = new Map<string, string[]>();
+  private capped = new Set<string>();
   /** Alert id to the market time it was judged through. */
   private readonly judged = new Map<string, number>();
   /** Fired or changed in memory but not yet stored. */
@@ -65,6 +66,10 @@ export class TickWatcher implements TickPaths {
 
   pathOf(alertId: string): 'tick' | 'minute' {
     return this.ticked.has(alertId) ? 'tick' : 'minute';
+  }
+
+  overCap(alertId: string): boolean {
+    return this.capped.has(alertId);
   }
 
   lastUpdateAt(alertId: string): number | null {
@@ -139,6 +144,7 @@ export class TickWatcher implements TickPaths {
     await this.leases.sync(new Set(chosen.values()));
     this.ticked.clear();
     this.bySymbol = new Map();
+    this.capped = new Set([...this.held.keys()].filter(id => !chosen.has(id)));
     for (const [id, symbol] of chosen) {
       if (!this.leases.has(symbol)) continue;
       this.ticked.set(id, symbol);

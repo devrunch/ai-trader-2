@@ -40,6 +40,7 @@ export function AlertList(handlers: RowHandlers) {
   const list = useAlertList();
   const error = list.action.error;
   return <section aria-label="Alerts list" className="border bg-panel text-sm">
+    {list.query.data?.evaluatorStale && <p role="status" className="border-b px-3 py-2 text-warning">Alerts are running late. They will catch up.</p>}
     <Toolbar list={list} />
     {error && <p role="alert" className="px-3 pt-2 text-down">{error instanceof ApiError ? error.message : 'Alert not saved'}</p>}
     <Rows list={list} {...handlers} />

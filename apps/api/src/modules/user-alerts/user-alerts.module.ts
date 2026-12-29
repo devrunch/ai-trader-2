@@ -23,7 +23,7 @@ import { NewsService } from '../news/application/index';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { Notifications } from '../notifications/application/index';
 import { UserAlertsController } from './api/user-alerts.controller';
-import { AlertFirer, MinuteEvaluator, TickWatcher, UserAlerts, type Readers } from './application/index';
+import { AlertFirer, EvaluatorHeartbeat, MinuteEvaluator, TickWatcher, UserAlerts, type Readers } from './application/index';
 import { AlertEvaluatorJob } from './infrastructure/alert-evaluator.job';
 import { DrizzleAlertStore } from './infrastructure/drizzle-alert.store';
 import { DrizzleFireStore } from './infrastructure/drizzle-fire.store';
@@ -56,24 +56,26 @@ const delivery: Provider = {
 };
 
 const evaluation: Provider[] = [
+  { provide: EvaluatorHeartbeat, useFactory: () => new EvaluatorHeartbeat(Date.now) },
   { provide: TickWatcher, inject: [DrizzleAlertStore, LivePrices, AlertFirer, READERS, APP_CONFIG],
     useFactory: (store: DrizzleAlertStore, prices: LivePrices, firer: AlertFirer, read: Readers, config: AppConfig) =>
       new TickWatcher(store, prices, firer, read.minutes, config.ALERT_TICK_SYMBOLS_PER_USER, { clock: Date.now, warn }) },
   { provide: MinuteEvaluator, inject: [DrizzleAlertStore, READERS, AlertFirer, TickWatcher, RedisAlertChanges],
     useFactory: (store: DrizzleAlertStore, read: Readers, firer: AlertFirer, watcher: TickWatcher, changes: RedisAlertChanges) =>
       new MinuteEvaluator(store, read, firer, watcher, Date.now, { changes, warn }) },
-  { provide: UserAlerts, inject: [DrizzleAlertStore, DrizzleFireStore, RedisAlertChanges, TickWatcher],
-    useFactory: (store: DrizzleAlertStore, fires: DrizzleFireStore, changes: RedisAlertChanges, watcher: TickWatcher) =>
-      new UserAlerts(store, fires, changes, watcher, { clock: Date.now, id: randomUUID, warn }) },
+  { provide: UserAlerts, inject: [DrizzleAlertStore, DrizzleFireStore, RedisAlertChanges, TickWatcher, EvaluatorHeartbeat, APP_CONFIG],
+    useFactory: (store: DrizzleAlertStore, fires: DrizzleFireStore, changes: RedisAlertChanges, watcher: TickWatcher, heartbeat: EvaluatorHeartbeat, config: AppConfig) =>
+      new UserAlerts(store, fires, changes, watcher, { clock: Date.now, id: randomUUID, warn,
+        tickSymbolsPerUser: config.ALERT_TICK_SYMBOLS_PER_USER, evaluatorStale: () => heartbeat.stale() }) },
 ];
 
 const lifecycle: Provider[] = [
   { provide: TickWatcherLifecycle, inject: [TickWatcher, RedisAlertChanges, UserAlerts],
     useFactory: (watcher: TickWatcher, changes: RedisAlertChanges, alerts: UserAlerts) => new TickWatcherLifecycle(watcher, changes, alerts) },
-  { provide: AlertEvaluatorJob, inject: [JobScheduler, MinuteEvaluator, ReadinessRegistry, TickWatcherLifecycle, APP_CONFIG],
-    useFactory: (scheduler: JobScheduler, evaluator: MinuteEvaluator, readiness: ReadinessRegistry, ticks: TickWatcherLifecycle, config: AppConfig) =>
+  { provide: AlertEvaluatorJob, inject: [JobScheduler, MinuteEvaluator, ReadinessRegistry, TickWatcherLifecycle, EvaluatorHeartbeat, APP_CONFIG],
+    useFactory: (scheduler: JobScheduler, evaluator: MinuteEvaluator, readiness: ReadinessRegistry, ticks: TickWatcherLifecycle, heartbeat: EvaluatorHeartbeat, config: AppConfig) =>
       new AlertEvaluatorJob(scheduler, evaluator, readiness, {
-        warnMs: config.ALERT_RUN_WARN_MS, lagWarnMs: config.ALERT_LAG_WARN_MS, clock: Date.now, loop: monitorEventLoopDelay(),
+        warnMs: config.ALERT_RUN_WARN_MS, lagWarnMs: config.ALERT_LAG_WARN_MS, clock: Date.now, heartbeat, loop: monitorEventLoopDelay(),
         // Picks up what a missed change notice left behind and retries refused leases.
         afterRun: () => ticks.reload(),
       }) },

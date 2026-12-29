@@ -16,7 +16,17 @@ Branch `task/ALERTS-alerts`. Not pushed or merged. **Deploy waits on the owner a
 
 ## Tests
 
-Contract, domain, application and web specs beside their code; integration specs `apps/api/test/user-alerts-*.int-spec.ts`.
+Spec files:
+
+- contracts: `alert`, `watch-match`
+- `user-alerts`: `controller`, `user-alerts`, `alert-firer`, `minute-evaluator`, `tick-watcher`, `crossing`, `describe`, `evaluate`, `limits`, `alert-evaluator.job`, `drizzle-fire.store`, `market-readers`, `redis-alert-changes`, `tick-watcher.lifecycle`
+- other API: `divergence`, `live-prices`, `redis-user-push`, `live.gateway`, `notifications`, `email-reports`, agent `power-tools`, `agent-tasks`, `tool-tokens`, `watch`
+- integration: `user-alerts-migration`, `user-alerts-store`
+- web: `alerts`, `alerts-page`, `use-alerts`, `alert-push`, `alerts-route`, `app-shell`, `live-client`, `home`, `focus-panel`, `task-list`, `chat-view`, `trade-plan-card`
+
+Named by the Task 13 brief: `creates a MACD divergence alert from the form`, `filters the list by status tab`, `pauses selected alerts in bulk`, `shows the log with IST times`, `shows the nav badge with the unseen count`.
+
+Added after review: `shows user alerts on Home`, `shows the user's live alerts on the stock in focus`, `reports a late evaluator, the live-symbol cap and which alerts the cap holds back`, `marks only the alerts the per-user cap holds back, not bar-close ones or refused leases`, `shows the late banner when the evaluator is stale`, `explains why an alert is checked every minute`, `sends the minutes to wait after an event release`, `repeats a news|event alert every time by default`, `says why an indicator alert cannot be created while the catalogue is missing, and retries`, `opens an alert's chart in the terminal at 5 minutes when it names no interval`.
 
 `pnpm check:code` → exit 0.
 
@@ -28,6 +38,13 @@ depcruise:        no violations (1452 modules)
 jscpd:            0 clones
 sandbox pytest:   42 passed
 ```
+
+## Changes after the Task 13 review
+
+- Home "Watching for you" and the agent window's focus panel read user alerts as well as agent tasks.
+- `UserAlertList` carries `evaluatorStale` (same heartbeat as readiness) and `tickSymbolsPerUser`; `UserAlert` carries `overCap`. The list shows the late banner and the over-cap sentence.
+- Event alerts have "Minutes after release" again; news and event alerts default to every time.
+- The form says when the indicator catalogue is loading or failed.
 
 ## Versions installed
 
@@ -46,13 +63,10 @@ None.
 
 ## Not in the UI yet
 
-- **Evaluator-stale banner** (`Alerts are running late. They will catch up.`): staleness is only on `/ready`; no web API carries it.
-- **Over-cap sentence** (`Live checks are on for 10 symbols…`): the API exposes neither the cap nor why an alert is on the minute path. Rows show `Live` / `Every minute`.
 - MACD divergence oscillator choice (line or histogram), pivot lengths and bar range: defaults only; editing keeps stored values. Labels needed.
 
 ## Follow-ups
 
-- Expose evaluator staleness and the live-symbol cap to the web.
 - `/alerts` is in the initial bundle (+10 KB gzip): splitting it needs the route to import past the feature's `index.ts`.
 - `create` does not check that the symbol, indicator or plot exists; a mistyped alert never fires.
 - The assistant cannot list or cancel user alerts yet (Task 16).
@@ -80,6 +94,9 @@ Rendered as given from the server: alert titles and fire text (crosses above/bel
 | `select <title>` | screen-reader label, row checkbox |
 | `resume` | paused or fired row |
 | `active`, `paused`, `fired`, `expired` | state on a row |
+| `Loading indicators…`, `Could not load indicators.` | form, indicator conditions |
+| `Minutes after release` | screen-reader label, event field (the old widget's) |
+| `Alerts` | row label in the agent window's focus panel |
 | `Nothing matches.` | tab, search or filter with no rows |
 | `Alerts list` | screen-reader label, list |
 | `Close` | screen-reader label, toast button |

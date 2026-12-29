@@ -53,6 +53,8 @@ export interface TickPaths {
   lastUpdateAt(alertId: string): number | null;
   /** How far in market time the live path judged the alert: just inside the last judged bar. In memory only. */
   judgedThrough(alertId: string): number | null;
+  /** True when the per-user symbol cap alone keeps the alert off the live path. */
+  overCap(alertId: string): boolean;
 }
 
 export interface LiveBarUpdate {

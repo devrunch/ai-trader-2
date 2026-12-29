@@ -3,31 +3,28 @@ import type { monitorEventLoopDelay } from 'node:perf_hooks';
 import { messageOf } from '../../../shared/errors';
 import type { ReadinessRegistry } from '../../../shared/health';
 import type { JobScheduler } from '../../../shared/jobs';
-import type { MinuteEvaluator } from '../application/index';
+import type { EvaluatorHeartbeat, MinuteEvaluator } from '../application/index';
 
 const logger = new Logger('UserAlerts');
-const STALE_MS = 180_000;
 
 export interface AlertJobOptions {
   warnMs: number;
   lagWarnMs: number;
   clock: () => number;
+  heartbeat: Pick<EvaluatorHeartbeat, 'beat' | 'stale'>;
   /** Event-loop delay, in nanoseconds. */
   loop: Pick<ReturnType<typeof monitorEventLoopDelay>, 'enable' | 'disable' | 'reset' | 'percentile'>;
   afterRun: () => Promise<void>;
 }
 
 export class AlertEvaluatorJob implements OnModuleInit, OnModuleDestroy {
-  /** A fresh process counts as checked until the first run is overdue. */
-  private succeededAt = 0;
-
   constructor(private readonly scheduler: Pick<JobScheduler, 'register'>, private readonly evaluator: Pick<MinuteEvaluator, 'run'>,
     private readonly readiness: Pick<ReadinessRegistry, 'register'>, private readonly options: AlertJobOptions) {}
 
   async onModuleInit(): Promise<void> {
-    this.succeededAt = this.options.clock();
+    this.options.heartbeat.beat();
     this.options.loop.enable();
-    this.readiness.register('user-alerts', () => Promise.resolve(this.options.clock() - this.succeededAt > STALE_MS
+    this.readiness.register('user-alerts', () => Promise.resolve(this.options.heartbeat.stale()
       ? { status: 'down', reason: 'alerts not checked for over 180 s' } : { status: 'up' }));
     await this.scheduler.register({ name: 'user-alerts', cron: '* * * * *', tz: 'Asia/Kolkata', graceMs: 0, maxRuntimeMs: 55_000,
       run: signal => this.run(signal) });
@@ -40,7 +37,7 @@ export class AlertEvaluatorJob implements OnModuleInit, OnModuleDestroy {
     let result: Awaited<ReturnType<MinuteEvaluator['run']>> | undefined;
     try {
       result = await this.evaluator.run(signal);
-      this.succeededAt = this.options.clock();
+      this.options.heartbeat.beat();
     } finally {
       this.report(this.options.clock() - startedAt, result);
       this.sampleLag();

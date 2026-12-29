@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReadinessResult } from '../../../shared/health';
 import type { JobSpec } from '../../../shared/jobs';
+import { EvaluatorHeartbeat } from '../application/index';
 import { AlertEvaluatorJob } from './alert-evaluator.job';
 
 async function setup() {
@@ -18,7 +19,7 @@ async function setup() {
       return state.fail ? Promise.reject(new Error('db down')) : Promise.resolve({ groups: 1, fired: 0, ms: state.ms });
     } },
     { register: (name, check) => { checks.set(name, check); } },
-    { warnMs: 20_000, lagWarnMs: 100, clock: () => state.now, loop, afterRun },
+    { warnMs: 20_000, lagWarnMs: 100, clock: () => state.now, heartbeat: new EvaluatorHeartbeat(() => state.now), loop, afterRun },
   );
   await job.onModuleInit();
   const run = async (): Promise<void> => { await state.specs[0]?.run(new AbortController().signal); };

@@ -18,5 +18,6 @@ export function EventFields({ form: { draft, set } }: { form: AlertFormState }) 
     <TextInput label="Countries" className="w-28" placeholder="USD, INR" value={draft.countries} onChange={countries => { set({ countries }); }} />
     <TextInput label="Title contains" className="w-28" placeholder="title contains" value={draft.title} onChange={value => { set({ title: value }); }} />
     <Choice label="Minimum impact" value={draft.eventImpact} options={(['High', 'Medium', 'Low'] as const).map(i => [i, i] as const)} onChange={eventImpact => { set({ eventImpact }); }} />
+    <TextInput label="Minutes after release" className="num w-12" inputMode="numeric" value={draft.afterMinutes} onChange={afterMinutes => { set({ afterMinutes }); }} />
   </>;
 }

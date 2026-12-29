@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { z } from 'zod';
 import { AgentTaskSchema, BarsResponseSchema, CalendarResponseSchema, FundamentalsResponseSchema, PaperPositionsResponseSchema, SentimentTrendSchema } from '@aitrader/contracts';
 import { apiFetch } from '../../shared/api';
+import { useAlerts } from '../alerts';
 import { formatPct, formatPrice, useQuotes } from '../terminal';
 
 const NSE_INDICES = new Set(['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'NIFTYNXT50', 'INDIAVIX', 'CNXFINANCE', 'CNXIT', 'CNXAUTO', 'CNXPHARMA', 'CNXFMCG', 'CNXMETAL', 'CNXREALTY', 'CNXENERGY']);
@@ -35,6 +36,8 @@ function FocusDetail({ symbol, view }: { symbol: string; view: FocusView | undef
   const positions = useQuery({ queryKey: ['paper', 'positions'], queryFn: ({ signal }) => apiFetch('v1/paper/positions', { schema: PaperPositionsResponseSchema, signal }) });
   const tasks = useQuery({ queryKey: ['agent', 'tasks'], queryFn: ({ signal }) => apiFetch('/v1/agent/tasks', { schema: z.array(AgentTaskSchema), signal }) });
 
+  const alerts = useAlerts();
+
   const [now] = useState(() => Date.now());
   const daily = bars.data?.bars ?? [];
   const last = daily.at(-1);
@@ -51,6 +54,8 @@ function FocusDetail({ symbol, view }: { symbol: string; view: FocusView | undef
   const next = (calendar.data?.events ?? []).filter(e => e.moves.includes(symbol) && Date.parse(e.at) > now).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const position = positions.data?.positions.find(p => p.instrumentId === symbol && p.quantity !== 0);
   const mine = (tasks.data ?? []).filter(t => (t.state === 'active' || t.state === 'paused') && JSON.stringify(t.trigger).includes(`"${symbol}"`));
+
+  const watching = (alerts.data?.items ?? []).filter(a => (a.state === 'active' || a.state === 'paused') && JSON.stringify(a.condition).includes(`"${symbol}"`));
 
   return <div className="text-sm">
     <Section title="Price">
@@ -74,6 +79,8 @@ function FocusDetail({ symbol, view }: { symbol: string; view: FocusView | undef
     {next && <Section title="Coming up"><Row label={day.format(Date.parse(next.at))}>{next.title}</Row></Section>}
     <Section title="Yours">
       <Row label="Position">{position ? <span className={tone(position.unrealisedPnl)}>{`${String(position.quantity)} @ ${formatPrice(position.averagePrice)} · ${fmt(position.unrealisedPnl, 0)}`}</span> : 'none'}</Row>
+      {alerts.isError && <Row label="Alerts"><span className="text-down">Could not load alerts.</span></Row>}
+      {watching.map(a => <Row key={a.id} label={a.state === 'paused' ? 'Paused' : 'Alerts'}><span className="block max-w-[14rem] truncate" title={a.title}>{a.title}</span></Row>)}
       {mine.length === 0 ? <Row label="Tasks">none</Row> : mine.map(t => <Row key={t.id} label={t.state === 'paused' ? 'Paused' : 'Task'}><span className="block max-w-[14rem] truncate" title={t.title}>{t.title}</span></Row>)}
     </Section>
     <Section title="Assistant's view">

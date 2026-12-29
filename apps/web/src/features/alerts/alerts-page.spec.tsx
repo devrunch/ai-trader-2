@@ -14,7 +14,7 @@ vi.mock('../../shared/live', async original => ({ ...await original<Record<strin
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const alert = (n: number, title: string, state: string) => ({ id: id(n), title, condition: { kind: 'price-cross', symbol: 'NSE:INFY', direction: 'up', level: 1500 },
   frequency: 'once', expiry: '30d', note: null, channels: { sound: true, email: false }, state, path: 'tick', waiting: false, lastError: null,
-  fireCount: 0, lastFiredAt: null, expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-29T00:00:00.000Z' });
+  fireCount: 0, lastFiredAt: null, expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-29T00:00:00.000Z', overCap: false });
 const fire = { id: id(90), alertId: id(1), firedAt: '2026-12-29T06:15:00.000Z', title: 'NSE:RELIANCE 15m MACD bullish divergence', body: null,
   symbol: 'NSE:RELIANCE', interval: '15', barTime: null, value: -2.1, caughtUp: true };
 
@@ -25,7 +25,7 @@ const server = setupServer(
   http.get('*/v1/indicators', () => HttpResponse.json({ indicators: [] })),
   http.get('*/v1/auth/me', () => HttpResponse.json({ user: { id: id(1), username: 'u', role: 'user' } })),
   http.get('*/v1/alerts', () => HttpResponse.json({ items: [alert(1, 'first active', 'active'), alert(2, 'second active', 'active'), alert(3, 'a paused one', 'paused')],
-    counts: { active: 2, paused: 1, fired: 0, expired: 0 } })),
+    counts: { active: 2, paused: 1, fired: 0, expired: 0 }, evaluatorStale: false, tickSymbolsPerUser: 10 })),
   http.get('*/v1/alerts/fires', () => HttpResponse.json({ items: [fire], unseen })),
   http.post('*/v1/alerts', async ({ request }) => { await record(request); return HttpResponse.json(alert(9, 'created', 'active')); }),
   http.post('*/v1/alerts/fires/seen', async ({ request }) => { await record(request); unseen = 0; return new HttpResponse(null, { status: 204 }); }),

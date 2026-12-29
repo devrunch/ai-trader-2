@@ -60,6 +60,16 @@ describe('TickWatcher leases', () => {
     expect(h.watcher.pathOf('a11')).toBe('minute');
   });
 
+  it('marks only the alerts the per-user cap holds back, not bar-close ones or refused leases', async () => {
+    const h = setup([...many(3), alert('close', 'NSE:S9', { frequency: 'once-per-bar-close' })], 2);
+    h.refused.add('NSE:S0');
+    await h.watcher.start();
+    expect(['a0', 'a1', 'a2', 'close'].map(id => h.watcher.overCap(id))).toEqual([false, false, true, false]);
+    h.rows.delete('a1');
+    await h.watcher.changed({ userId: 'u1', alertId: 'a1' });
+    expect(h.watcher.overCap('a2')).toBe(false);
+  });
+
   it('shares one lease between users on the same symbol', async () => {
     const h = setup([alert('a', 'NSE:A'), alert('b', 'NSE:A', { userId: 'u2' })]);
     await h.watcher.start();

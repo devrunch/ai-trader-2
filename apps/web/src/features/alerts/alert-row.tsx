@@ -15,6 +15,8 @@ export function AlertRow({ alert, list, onEdit, onOpen }: { alert: UserAlert; li
     <div className="min-w-0 flex-1 basis-48">
       <p className="truncate font-semibold" title={alert.title}>{alert.title}</p>
       {alert.note && <p className="truncate text-xs text-muted-foreground">{alert.note}</p>}
+      {alert.state === 'active' && alert.overCap && list.query.data && <p className="text-xs text-muted-foreground">
+        Live checks are on for {list.query.data.tickSymbolsPerUser} symbols. This one is checked every minute.</p>}
       {alert.waiting && <p className="text-xs text-warning">Waiting for data</p>}
       {alert.lastError && <p className="text-xs text-down">{alert.lastError}</p>}
     </div>

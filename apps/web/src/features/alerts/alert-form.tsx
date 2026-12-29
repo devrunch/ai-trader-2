@@ -17,6 +17,11 @@ export function AlertForm({ symbol, interval, editing, onDone }: { symbol: strin
   return <form ref={editing ? reveal : undefined} tabIndex={-1} aria-label={heading} onSubmit={form.submit} className="space-y-2 border bg-panel p-3 text-sm">
     <h2 className="font-semibold">{heading}</h2>
     <ConditionFields form={form} />
+    {form.missing === 'loading' && <p className="text-muted-foreground">Loading indicators…</p>}
+    {form.missing === 'error' && <div role="alert" className="flex items-center gap-2">
+      <p className="text-down">Could not load indicators.</p>
+      <Button size="xs" variant="outline" type="button" onClick={form.retryCatalog}>Retry</Button>
+    </div>}
     <AlertOptions form={form} pivotRight={pivotRight} />
     <div className="flex justify-end gap-2">
       {editing && <Button size="sm" variant="ghost" type="button" onClick={onDone}>Cancel</Button>}

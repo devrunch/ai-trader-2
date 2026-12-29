@@ -65,6 +65,8 @@ export const UserAlertSchema = z.strictObject({
   id: z.uuid(), title: z.string(), condition: AlertConditionSchema, frequency: z.enum(ALERT_FREQUENCIES), expiry: z.enum(ALERT_EXPIRIES), note: z.string().nullable(),
   channels: z.strictObject({ sound: z.boolean(), email: z.boolean() }), state: z.enum(ALERT_STATES), path: z.enum(['tick', 'minute']), waiting: z.boolean(),
   lastError: z.string().nullable(), fireCount: count, lastFiredAt: z.iso.datetime().nullable(), expiresAt: z.iso.datetime(), createdAt: z.iso.datetime(),
+  /** On the minute path only because the per-user live cap is full. */
+  overCap: z.boolean(),
 });
 export type UserAlert = z.infer<typeof UserAlertSchema>;
 
@@ -74,7 +76,11 @@ export const UserAlertFireSchema = z.strictObject({
 });
 export type UserAlertFire = z.infer<typeof UserAlertFireSchema>;
 
-export const UserAlertListSchema = z.strictObject({ items: z.array(UserAlertSchema), counts: z.record(z.enum(ALERT_STATES), count) });
+export const UserAlertListSchema = z.strictObject({
+  items: z.array(UserAlertSchema), counts: z.record(z.enum(ALERT_STATES), count),
+  /** The minute evaluator has not finished a run lately. */
+  evaluatorStale: z.boolean(), tickSymbolsPerUser: z.number().int().positive(),
+});
 export type UserAlertList = z.infer<typeof UserAlertListSchema>;
 export const UserAlertFiresSchema = z.strictObject({ items: z.array(UserAlertFireSchema), unseen: count });
 export type UserAlertFires = z.infer<typeof UserAlertFiresSchema>;

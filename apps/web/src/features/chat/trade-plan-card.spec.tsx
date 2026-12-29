@@ -12,7 +12,7 @@ vi.mock('@tanstack/react-router', () => ({ Link: ({ children }: { children: unkn
 const posted: unknown[] = [];
 const created = { id: '00000000-0000-4000-8000-000000000001', title: 't', condition: { kind: 'price-cross', symbol: 'NSE:TCS', direction: 'up', level: 1 }, frequency: 'once',
   expiry: '30d', note: null, channels: { sound: true, email: false }, state: 'active', path: 'tick', waiting: false, lastError: null, fireCount: 0, lastFiredAt: null,
-  expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z' };
+  expiresAt: '2027-01-30T00:00:00.000Z', createdAt: '2026-12-30T00:00:00.000Z', overCap: false };
 const server = setupServer(http.post('*/v1/alerts', async ({ request }) => { posted.push(await request.json()); return HttpResponse.json(created, { status: 201 }); }));
 beforeAll(() => { server.listen(); });
 afterEach(() => { cleanup(); server.resetHandlers(); posted.length = 0; });
