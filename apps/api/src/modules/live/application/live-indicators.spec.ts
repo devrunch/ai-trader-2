@@ -71,6 +71,41 @@ describe('LiveIndicators (FR-IN-5)', () => {
   });
 });
 
+describe('LiveIndicators drawings', () => {
+  const line = (time: number) => ({ from: { time: 0, value: 1 }, to: { time, value: 2 }, pane: 'price' as const, tone: 'bull' as const, label: 'Bull' });
+  const macddiv = { instanceId: 'd', indicator: { kind: 'builtin' as const, id: 'macddiv', inputs: {} } };
+
+  it('sends new drawings when a bar closes', async () => {
+    const { live, open, closed, sent } = setup();
+    let drawn = 1000;
+    const base = open.getMockImplementation() as IndicatorEngine['open'];
+    open.mockImplementation(async request => {
+      const opened = await base(request);
+      return { ...opened, result: { ...opened.result, drawings: [line(drawn)] } };
+    });
+    await live.subscribe('sock1', { subscriptionId: subs.s1?.id, indicators: [macddiv] });
+    live.bar(subs.s1 as SubscriptionRef, bar(2000, 11), 6); // still forming
+    await flush();
+    expect(open).toHaveBeenCalledTimes(1);
+    drawn = 2000;
+    live.bar(subs.s1 as SubscriptionRef, bar(3000, 12), 7); // 2000 has closed
+    await flush();
+    expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ indicator: macddiv.indicator, range: { limit: 300 } }));
+    expect(sent.at(-1)).toEqual(['sock1', 'indicator', { subscriptionId: subs.s1?.id, instanceId: 'd', barTime: 3000, values: { ma: 12 }, seq: 7, drawings: [line(2000)] }]);
+    expect(closed).toHaveBeenCalledTimes(1); // the recompute's stream; the live one stays
+    const late = await live.subscribe('sock2', { subscriptionId: subs.s2?.id, indicators: [{ ...macddiv, instanceId: 'e' }] });
+    expect(late).toMatchObject({ ok: true, results: [{ result: { drawings: [line(2000)] } }] });
+  });
+
+  it('does not recompute an indicator without drawings', async () => {
+    const { live, open } = setup();
+    await live.subscribe('sock1', { subscriptionId: subs.s1?.id, indicators: [{ instanceId: 'a', indicator: sma }] });
+    live.bar(subs.s1 as SubscriptionRef, bar(3000, 12), 7);
+    await flush();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+});
+
 // FR-IN-13: an indicator whose source is another indicator on the same bar subscription.
 describe('LiveIndicators chains', () => {
   const rsi = { instanceId: 'p', label: 'RSI 14', indicator: { kind: 'builtin' as const, id: 'rsi', inputs: {} } };

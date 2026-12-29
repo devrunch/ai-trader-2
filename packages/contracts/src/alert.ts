@@ -20,9 +20,15 @@ const price = z.number().positive();
 const plot = z.string().max(40);
 const indicator = z.strictObject({ id: z.string().regex(/^[a-z][a-z0-9]{0,39}$/), inputs: IndicatorInputValuesSchema.default({}) });
 const onIndicator = { symbol: SymbolId, interval, indicator };
-const maType = z.enum(['SMA', 'EMA']).default('EMA');
+/** Shared by the alert and the chart indicator, so both find the same divergences. */
+export const MACD_DIVERGENCE_DEFAULTS = {
+  fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA',
+  oscillator: 'macd', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60,
+} as const;
+const defaults = MACD_DIVERGENCE_DEFAULTS;
+const maType = z.enum(['SMA', 'EMA']);
 const length = z.number().int().positive();
-const pivot = z.number().int().min(1).max(20).default(5);
+const pivot = z.number().int().min(1).max(20);
 
 export const AlertConditionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('price-cross'), symbol: SymbolId, direction, level: price, interval: interval.optional() }),
@@ -35,9 +41,10 @@ export const AlertConditionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('price-indicator'), ...onIndicator, plot: plot.optional(), direction }),
   z.strictObject({ kind: z.literal('macd-divergence'), symbol: SymbolId, interval,
     kinds: z.array(z.enum(DIVERGENCE_KINDS)).min(1).refine(k => new Set(k).size === k.length, { message: 'kinds must be unique' }),
-    macd: z.strictObject({ fastLength: length.default(12), slowLength: length.default(26), signalLength: length.default(9), oscillatorMaType: maType, signalMaType: maType }).prefault({}),
-    oscillator: z.enum(['macd', 'histogram']).default('macd'), pivotLeft: pivot, pivotRight: pivot,
-    minBars: z.number().int().min(1).default(5), maxBars: z.number().int().max(200).default(60) })
+    macd: z.strictObject({ fastLength: length.default(defaults.fastLength), slowLength: length.default(defaults.slowLength), signalLength: length.default(defaults.signalLength),
+      oscillatorMaType: maType.default(defaults.oscillatorMaType), signalMaType: maType.default(defaults.signalMaType) }).prefault({}),
+    oscillator: z.enum(['macd', 'histogram']).default(defaults.oscillator), pivotLeft: pivot.default(defaults.pivotLeft), pivotRight: pivot.default(defaults.pivotRight),
+    minBars: z.number().int().min(1).default(defaults.minBars), maxBars: z.number().int().max(200).default(defaults.maxBars) })
     .refine(c => c.minBars < c.maxBars, { message: 'minBars must be below maxBars', path: ['maxBars'] }),
   NewsWatchSchema,
   EventWatchSchema.omit({ briefMinutes: true }),

@@ -9,13 +9,17 @@ export interface IndicatorEngine {
   open(request: IndicatorComputeRequest): Promise<{ result: IndicatorResult; stream: { push(bar: Bar): Promise<Point | null>; close(): void } }>;
 }
 interface Attachment { socketId: string; subscriptionId: string; instanceId: string }
+type Opened = Awaited<ReturnType<IndicatorEngine['open']>>;
 interface Shared {
-  key: string; ready: Promise<{ result: IndicatorResult; stream: { push(bar: Bar): Promise<Point | null>; close(): void } }>;
+  key: string; ready: Promise<Opened>; request: IndicatorComputeRequest;
   lastSeq: number; attachments: Set<Attachment>;
+  /** Counts drawing recomputes, so a slow older one never replaces a newer one. */
+  redraws: number;
 }
 type Emit = (socketId: string, event: string, payload: unknown) => void;
 
 const MAX_PER_SOCKET = 20;
+const DRAWING_BARS = 300;
 const stable = (value: unknown): string => JSON.stringify(value, (_k, v: unknown) =>
   v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : v);
 
@@ -81,12 +85,33 @@ export class LiveIndicators implements BarTap {
       void entry.ready.then(async ({ result, stream }) => {
         const point = await stream.push(bar);
         if (!point) return;
+        const last = result.times.at(-1);
         apply(result, point);
-        for (const a of entry.attachments) {
-          this.emit(a.socketId, 'indicator', LiveIndicatorSchema.parse({ subscriptionId: a.subscriptionId, instanceId: a.instanceId, barTime: point.barTime, values: point.values, seq }));
-        }
+        this.send(entry, point, seq);
+        // A newer bar means the one before it closed.
+        if (result.drawings && last !== undefined && point.barTime > last) await this.redraw(entry, result, point, seq);
       }).catch(() => undefined);
     }
+  }
+
+  private send(entry: Shared, point: Point, seq: number, drawings?: IndicatorResult['drawings']): void {
+    for (const a of entry.attachments) {
+      this.emit(a.socketId, 'indicator', LiveIndicatorSchema.parse({ subscriptionId: a.subscriptionId, instanceId: a.instanceId,
+        barTime: point.barTime, values: point.values, seq, ...(drawings && { drawings }) }));
+    }
+  }
+
+  /** Values are already out, so a slow or failed read only leaves the previous drawings until the next close. */
+  private async redraw(entry: Shared, result: IndicatorResult, point: Point, seq: number): Promise<void> {
+    const redraw = ++entry.redraws;
+    const fresh = await this.engine.open({ ...entry.request, range: { limit: DRAWING_BARS } });
+    fresh.stream.close();
+    if (redraw !== entry.redraws || !fresh.result.drawings) return;
+    result.drawings = fresh.result.drawings;
+    // Ticks may have moved on while reading; send the newest values with the drawings.
+    const barTime = result.times.at(-1) ?? point.barTime;
+    const values = barTime === point.barTime ? point.values : Object.fromEntries(result.plots.map(p => [p.id, p.values.at(-1) ?? null]));
+    this.send(entry, { barTime, values }, Math.max(seq, entry.lastSeq), result.drawings);
   }
 
   ended(subscriptionId: string): void {
@@ -100,9 +125,9 @@ export class LiveIndicators implements BarTap {
     const key = `${sub.instrumentId}|${sub.interval}|${stable(item.indicator)}${others.length ? `|${item.instanceId}|${stable(others)}` : ''}`;
     const existing = this.shared.get(key);
     if (existing) return existing;
-    const entry: Shared = { key, lastSeq: 0, attachments: new Set(),
-      ready: this.engine.open({ symbol: sub.instrumentId, interval: sub.interval, indicator: item.indicator, range: { limit: 500 },
-        instanceId: item.instanceId, ...(item.label && { label: item.label }), ...(others.length && { others }) }) };
+    const request: IndicatorComputeRequest = { symbol: sub.instrumentId, interval: sub.interval, indicator: item.indicator, range: { limit: 500 },
+      instanceId: item.instanceId, ...(item.label && { label: item.label }), ...(others.length && { others }) };
+    const entry: Shared = { key, request, lastSeq: 0, redraws: 0, attachments: new Set(), ready: this.engine.open(request) };
     this.shared.set(key, entry);
     return entry;
   }

@@ -36,4 +36,4 @@ function stoch(inputs: ResolvedInputs): BarKernel {
   } };
 }
 
-export const OSCILLATOR_KERNELS: Record<string, BarKernelFactory> = { rsi, macd, stoch };
+export const OSCILLATOR_KERNELS: Record<string, BarKernelFactory> = { rsi, macd, macddiv: macd, stoch };

@@ -8,7 +8,7 @@ import { AuthModule } from '../auth/auth.module';
 import { CsrfHeaderGuard, SessionGuard } from '../auth/api/index';
 import { CurrentUser } from '../auth/application/index';
 import { MarketDataModule } from '../market-data/market-data.module';
-import { MarketDataService } from '../market-data/application/index';
+import { AggregateLiveBars, MarketDataService } from '../market-data/application/index';
 import { BUILTINS } from './domain/catalog';
 import { IndicatorService } from './application';
 import { IndicatorsModule } from './indicators.module';
@@ -18,7 +18,7 @@ const history = fixtureBars(5001, 7, 60_000);
 const market = { bars: (symbol: string, interval: BarsResponse['interval'], _cursor: unknown, limit: number): Promise<BarsResponse> =>
   Promise.resolve({ instrumentId: symbol, resolvedId: 'NSE:TEST', interval, bars: history.slice(0, -1).slice(-limit), nextBefore: null, status: { state: 'ok' } }) };
 
-@Global() @Module({ providers: [{ provide: MarketDataService, useValue: market }], exports: [MarketDataService] })
+@Global() @Module({ providers: [{ provide: MarketDataService, useValue: market }, AggregateLiveBars], exports: [MarketDataService, AggregateLiveBars] })
 class FakeMarketDataModule {}
 @Global() @Module({ providers: [{ provide: DB, useValue: {} }, { provide: CurrentUser, useValue: {} }, SessionGuard, CsrfHeaderGuard], exports: [DB, CurrentUser, SessionGuard, CsrfHeaderGuard] })
 class FakeAuthModule {}

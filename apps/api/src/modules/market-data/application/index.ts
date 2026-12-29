@@ -12,3 +12,4 @@ export { exchangeTimezone, isMarketOpen, isTradingDay, marketStatus, sessionAt, 
 export { ReadDepth } from './read-depth';
 export { StoredBars } from './stored-bars';
 export { MinuteBars } from './minute-bars';
+export { formingSince } from './forming-since';
