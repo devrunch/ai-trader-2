@@ -1,11 +1,13 @@
 import { UserAlertFireSchema, type UserAlertFire } from '@aitrader/contracts';
 import { withTimeout } from '@aitrader/resilience';
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
-import type { Database } from '../../../shared/database';
+import { DB_CONNECT_TIMEOUT_MS, DB_STATEMENT_TIMEOUT_MS, type Database } from '../../../shared/database';
 import { userAlertFires } from '../../../shared/database/schema';
 import type { FireStore, NewFire } from '../application/index';
 
 const DB_TIMEOUT_MS = 5000;
+/** Outlasts the server's own limits: giving up on an insert that then commits would leave a fire nobody is told about. */
+const INSERT_TIMEOUT_MS = DB_CONNECT_TIMEOUT_MS + DB_STATEMENT_TIMEOUT_MS + 2000;
 
 /** Picks the public fields: owner, fire key and seen time stay here. */
 const toFire = (row: typeof userAlertFires.$inferSelect): UserAlertFire => UserAlertFireSchema.parse({
@@ -18,7 +20,7 @@ export class DrizzleFireStore implements FireStore {
 
   async insert(fire: NewFire): Promise<boolean> {
     const rows = await withTimeout(() => this.db.insert(userAlertFires).values({ ...fire, firedAt: new Date(fire.firedAt).toISOString() })
-      .onConflictDoNothing({ target: [userAlertFires.alertId, userAlertFires.fireKey] }).returning({ id: userAlertFires.id }), DB_TIMEOUT_MS);
+      .onConflictDoNothing({ target: [userAlertFires.alertId, userAlertFires.fireKey] }).returning({ id: userAlertFires.id }), INSERT_TIMEOUT_MS);
     return rows.length > 0;
   }
 

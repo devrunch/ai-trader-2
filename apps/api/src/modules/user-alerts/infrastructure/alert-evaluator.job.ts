@@ -36,17 +36,23 @@ export class AlertEvaluatorJob implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy(): void { this.options.loop.disable(); }
 
   private async run(signal: AbortSignal): Promise<void> {
+    const startedAt = this.options.clock();
+    let result: Awaited<ReturnType<MinuteEvaluator['run']>> | undefined;
     try {
-      const result = await this.evaluator.run(signal);
+      result = await this.evaluator.run(signal);
       this.succeededAt = this.options.clock();
-      const entry = { message: 'alerts checked', ...result };
-      if (result.ms > this.options.warnMs) logger.warn(entry);
-      else logger.log(entry);
     } finally {
+      this.report(this.options.clock() - startedAt, result);
       this.sampleLag();
       // Not awaited: it has no share in the run's time budget.
       void this.options.afterRun().catch((error: unknown) => { logger.warn(`alerts: after-run step failed: ${messageOf(error)}`); });
     }
+  }
+
+  private report(ms: number, result: object | undefined): void {
+    const entry = { message: result ? 'alerts checked' : 'alerts check did not finish', ...result, ms };
+    if (ms > this.options.warnMs) logger.warn(entry);
+    else if (result) logger.log(entry);
   }
 
   private sampleLag(): void {

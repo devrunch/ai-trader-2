@@ -13,7 +13,10 @@ async function setup() {
   const loop = { enable: vi.fn(), disable: vi.fn(), reset: vi.fn(), percentile: vi.fn(() => state.lagNs) };
   const job = new AlertEvaluatorJob(
     { register: spec => { state.specs.push(spec); return Promise.resolve(); } },
-    { run: () => state.fail ? Promise.reject(new Error('db down')) : Promise.resolve({ groups: 1, fired: 0, ms: state.ms }) },
+    { run: () => {
+      state.now += state.ms;
+      return state.fail ? Promise.reject(new Error('db down')) : Promise.resolve({ groups: 1, fired: 0, ms: state.ms });
+    } },
     { register: (name, check) => { checks.set(name, check); } },
     { warnMs: 20_000, lagWarnMs: 100, clock: () => state.now, loop, afterRun },
   );
@@ -36,6 +39,14 @@ describe('AlertEvaluatorJob', () => {
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ ms: 20_001 }));
   });
 
+  it('warns about a slow run that was aborted', async () => {
+    const { state, run, warn } = await setup();
+    state.fail = true;
+    state.ms = 55_000;
+    await expect(run()).rejects.toThrow('db down');
+    expect(warn).toHaveBeenCalledWith({ message: 'alerts check did not finish', ms: 55_000 });
+  });
+
   it('warns when the event loop lags and starts a new sample each run', async () => {
     const { state, job, run, warn, loop } = await setup();
     await run();
@@ -51,6 +62,7 @@ describe('AlertEvaluatorJob', () => {
 
   it('reports stale when the last successful run is older than 180 s', async () => {
     const { state, run, ready } = await setup();
+    state.ms = 0;
     expect(await ready()).toEqual({ status: 'up' });
     state.now += 180_000;
     expect(await ready()).toEqual({ status: 'up' });
