@@ -43,16 +43,28 @@ describe('EmailReports (FR-HM-3 delivery)', () => {
   });
   it('sends an alert email without the reports opt-in', async () => {
     const { email, mailer } = setup({ opted: false });
-    expect(await email.deliverAlert('u1', 'NSE:A crosses 100', 'Breakout')).toBe('sent');
+    expect(await email.deliverAlert('al1', 'u1', 'NSE:A crosses 100', 'Breakout')).toBe('sent');
     expect(mailer.send).toHaveBeenCalledWith('a@b.com', 'NSE:A crosses 100', 'Breakout\n\nOpen the app: https://app.test');
-    expect(await setup({ address: null }).email.deliverAlert('u1', 't', null)).toBe('no-address');
-    expect(await setup({ configured: false }).email.deliverAlert('u1', 't', null)).toBe('not-configured');
-    expect(await setup({ sent: 'failed' }).email.deliverAlert('u1', 't', null)).toBe('failed');
+    expect(await setup({ address: null }).email.deliverAlert('al1', 'u1', 't', null)).toBe('no-address');
+    expect(await setup({ configured: false }).email.deliverAlert('al1', 'u1', 't', null)).toBe('not-configured');
+    expect(await setup({ sent: 'failed' }).email.deliverAlert('al1', 'u1', 't', null)).toBe('failed');
   });
   it('limits alert emails to one a minute per user', async () => {
     const limited = setup({ gate: false });
-    expect(await limited.email.deliverAlert('u1', 't', null)).toBe('rate-limited');
-    expect(limited.gate.open).toHaveBeenCalledWith('alert-mail:u1', 60_000);
+    expect(await limited.email.deliverAlert('al1', 'u1', 't', null)).toBe('rate-limited');
+    expect(limited.gate.open).toHaveBeenCalledWith('alert-mail:al1', 60_000);
     expect(limited.mailer.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('alert email gate', () => {
+  it('emails two alerts in one minute, and one alert only once', async () => {
+    const open = new Set<string>();
+    const gate = { open: (key: string) => Promise.resolve(!open.has(key) && Boolean(open.add(key))) };
+    const mailer = { configured: true, send: vi.fn(() => Promise.resolve('sent' as const)) };
+    const prefs = { reports: () => Promise.resolve(false), setReports: () => Promise.resolve(), address: () => Promise.resolve('a@b.test') };
+    const email = new EmailReports(prefs, mailer, gate, 'https://app.test');
+    const results = [await email.deliverAlert('al1', 'u1', 'stop', null), await email.deliverAlert('al2', 'u1', 'rsi', null), await email.deliverAlert('al1', 'u1', 'stop', null)];
+    expect(results).toEqual(['sent', 'sent', 'rate-limited']);
   });
 });

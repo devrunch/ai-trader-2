@@ -41,12 +41,12 @@ describe('notifications', () => {
     const notifications = new Notifications(store, { id: () => 'n1', warn: vi.fn() }, { deliver, deliverAlert });
     await expect(notifications.notify({ userId: 'u1', kind: 'alert', title: 'quiet' })).resolves.toBe('n1');
     expect(deliverAlert).not.toHaveBeenCalled();
-    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'NSE:A crosses 100', body: 'Breakout', emailAlert: true });
-    expect(deliverAlert).toHaveBeenCalledWith('u1', 'NSE:A crosses 100', 'Breakout');
+    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'NSE:A crosses 100', body: 'Breakout', emailAlert: { alertId: 'al1' } });
+    expect(deliverAlert).toHaveBeenCalledWith('al1', 'u1', 'NSE:A crosses 100', 'Breakout');
     expect(deliver).not.toHaveBeenCalled();
     const warn = vi.fn();
     const failing = new Notifications(store, { id: () => 'n2', warn }, { deliver, deliverAlert: () => Promise.reject(new Error('smtp')) });
-    await expect(failing.notify({ userId: 'u1', kind: 'alert', title: 'x', emailAlert: true })).resolves.toBe('n2');
+    await expect(failing.notify({ userId: 'u1', kind: 'alert', title: 'x', emailAlert: { alertId: 'al1' } })).resolves.toBe('n2');
     expect(warn).toHaveBeenCalledWith('alert email failed (Error): x');
   });
 
@@ -55,8 +55,8 @@ describe('notifications', () => {
     const warn = vi.fn();
     const deliverAlert = vi.fn().mockResolvedValueOnce('no-address').mockResolvedValueOnce('sent');
     const notifications = new Notifications(store, { id: () => 'n1', warn }, { deliver: vi.fn(), deliverAlert });
-    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'x', emailAlert: true });
-    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'y', emailAlert: true });
+    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'x', emailAlert: { alertId: 'al1' } });
+    await notifications.notify({ userId: 'u1', kind: 'alert', title: 'y', emailAlert: { alertId: 'al1' } });
     await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('alert email not sent (no-address): x'); });
     expect(warn).toHaveBeenCalledTimes(1);
   });

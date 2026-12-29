@@ -26,7 +26,7 @@ export class AlertFirer implements FireSink {
     });
     if (!fresh) return false;
     const notificationId = await this.attempt(alert.id, 'notification', () => this.notifications.notify(
-      { userId, kind: 'alert', title, body, link: symbol === null ? null : { symbol }, emailAlert: alert.channels.email },
+      { userId, kind: 'alert', title, body, link: symbol === null ? null : { symbol }, ...(alert.channels.email ? { emailAlert: { alertId: alert.id } } : {}) },
     ));
     await this.attempt(alert.id, 'push', () => this.pushes.push(userId,
       { notificationId, alertId: alert.id, fireId, title, body, symbol, interval, sound: alert.channels.sound } satisfies AlertPush));

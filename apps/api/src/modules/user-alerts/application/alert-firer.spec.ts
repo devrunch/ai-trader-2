@@ -41,7 +41,7 @@ describe('AlertFirer', () => {
       id: FIRE_ID, userId: 'u1', alertId: ALERT_ID, fireKey: 'k1', firedAt: NOW, title: fire.text, body: 'Breakout',
       symbol: 'NSE:A', interval: '15', barTime: 1000, value: 101, caughtUp: true,
     });
-    expect(notify).toHaveBeenCalledWith({ userId: 'u1', kind: 'alert', title: fire.text, body: 'Breakout', link: { symbol: 'NSE:A' }, emailAlert: false });
+    expect(notify).toHaveBeenCalledWith({ userId: 'u1', kind: 'alert', title: fire.text, body: 'Breakout', link: { symbol: 'NSE:A' } });
     const payload = {
       notificationId: NOTIFICATION_ID, alertId: ALERT_ID, fireId: FIRE_ID, title: fire.text, body: 'Breakout', symbol: 'NSE:A', interval: '15', sound: true,
     };
@@ -62,7 +62,7 @@ describe('AlertFirer', () => {
   it('pushes with sound only when the alert asked for it, and emails only when it asked for that', async () => {
     const { firer, notify, push } = setup();
     await firer.fire(alert({ channels: { sound: false, email: true } }), fire, live);
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ emailAlert: true }));
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ emailAlert: { alertId: alert().id } }));
     expect(push).toHaveBeenCalledWith('u1', expect.objectContaining({ sound: false }));
   });
 
@@ -79,7 +79,7 @@ describe('AlertFirer', () => {
     const store = { insert: vi.fn(() => Promise.resolve()), list: vi.fn(), unread: vi.fn(), markRead: vi.fn() };
     const deliverAlert = vi.fn(() => new Promise<never>(() => undefined));
     const notifications = new Notifications(store, { id: () => NOTIFICATION_ID, warn }, { deliver: vi.fn(), deliverAlert });
-    await expect(notifications.notify({ userId: 'u1', kind: 'alert', title: 't', emailAlert: true })).resolves.toBe(NOTIFICATION_ID);
+    await expect(notifications.notify({ userId: 'u1', kind: 'alert', title: 't', emailAlert: { alertId: 'a' } })).resolves.toBe(NOTIFICATION_ID);
     const firer = new AlertFirer({ insert }, notifications, { push }, { id: () => FIRE_ID, clock: () => NOW, warn });
     await expect(firer.fire(alert({ channels: { sound: true, email: true } }), fire, live)).resolves.toBe(true);
     expect(push).toHaveBeenCalledWith('u1', expect.objectContaining({ notificationId: NOTIFICATION_ID }));

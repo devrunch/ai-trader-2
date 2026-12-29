@@ -35,8 +35,9 @@ export class EmailReports {
     return this.send(userId, title, body, `report-mail:${userId}`, EMAIL_WINDOW_MS);
   }
 
-  deliverAlert(userId: string, title: string, body: string | null): Promise<DeliveryResult> {
-    return this.send(userId, title, body, `alert-mail:${userId}`, ALERT_EMAIL_WINDOW_MS);
+  /** Gated per alert, so one alert cannot flood a user and two alerts firing together both arrive. */
+  deliverAlert(alertId: string, userId: string, title: string, body: string | null): Promise<DeliveryResult> {
+    return this.send(userId, title, body, `alert-mail:${alertId}`, ALERT_EMAIL_WINDOW_MS);
   }
 
   private async send(userId: string, title: string, body: string | null, gateKey: string, windowMs: number): Promise<DeliveryResult> {
