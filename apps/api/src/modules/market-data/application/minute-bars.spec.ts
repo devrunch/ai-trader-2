@@ -31,6 +31,24 @@ describe('MinuteBars', () => {
     expect((await bars.changePct(['NSE:A'], 5, T + 10 * 60_000)).get('NSE:A')).toBeCloseTo(5, 10);
   });
 
+  it('measures a delayed feed\'s window back from its newest bar when asked', async () => {
+    const bars = new MinuteBars(reader({ 'NASDAQ:A': [bar(0, 100), bar(15, 103)] }));
+    const now = T + 30 * 60_000;
+    expect((await bars.changePct(['NASDAQ:A'], 15, now)).get('NASDAQ:A')).toBeNull();
+    expect((await bars.changePct(['NASDAQ:A'], 15, now, { fromNewest: true })).get('NASDAQ:A')).toBeCloseTo(3, 10);
+  });
+
+  it('gives a live feed the same change either way', async () => {
+    const bars = new MinuteBars(reader({ 'NSE:A': [bar(0, 100), bar(5, 101), bar(10, 102)] }));
+    const out = await bars.changePct(['NSE:A'], 10, T + 10 * 60_000 + 30_000, { fromNewest: true });
+    expect(out.get('NSE:A')).toBeCloseTo(2, 10);
+  });
+
+  it('gives no change from bars over 20 minutes old', async () => {
+    const bars = new MinuteBars(reader({ 'NSE:A': [bar(0, 100), bar(15, 103)] }));
+    expect((await bars.changePct(['NSE:A'], 15, T + 36 * 60_000, { fromNewest: true })).get('NSE:A')).toBeNull();
+  });
+
   it('returns null with no bars or only one bar', async () => {
     const bars = new MinuteBars(reader({ 'NSE:A': [bar(10, 105)] }));
     const out = await bars.changePct(['NSE:A', 'NSE:Z'], 5, T + 10 * 60_000);
