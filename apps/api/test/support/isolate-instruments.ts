@@ -15,6 +15,7 @@ import { StrategiesModule } from '../../src/modules/strategies/strategies.module
 import { FundamentalsModule } from '../../src/modules/fundamentals/fundamentals.module';
 import { ScreenerModule } from '../../src/modules/screener/screener.module';
 import { UniversesModule } from '../../src/modules/instruments/universes.module';
+import { UserAlertsModule } from '../../src/modules/user-alerts/user-alerts.module';
 
 @Module({})
 class NoInstrumentsModule {}
@@ -27,6 +28,7 @@ export function isolateInstruments(builder: TestingModuleBuilder): TestingModule
     .overrideModule(LiveModule).useModule(NoInstrumentsModule)
     .overrideModule(AdminOpsModule).useModule(NoInstrumentsModule)
     .overrideModule(AlertsModule).useModule(NoInstrumentsModule)
+    .overrideModule(UserAlertsModule).useModule(NoInstrumentsModule)
     .overrideModule(IndicatorsModule).useModule(NoInstrumentsModule)
     .overrideModule(PaperTradingModule).useModule(NoInstrumentsModule)
     .overrideModule(AgentModule).useModule(NoInstrumentsModule)
