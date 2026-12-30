@@ -4,7 +4,7 @@ import {
 } from '@aitrader/contracts';
 import type { ConditionKind } from './labels';
 
-export const MACD_INPUTS = ['fastLength', 'slowLength', 'signalLength', 'oscillatorMaType', 'signalMaType'];
+export const MACD_INPUTS = ['fastLength', 'slowLength', 'signalLength', 'oscillatorMaType', 'signalMaType', 'source'];
 export const MARKETS = ['all', 'india', 'us', 'forex', 'commodities', 'crypto'] as const;
 
 /** What the form holds; numbers stay text until the alert is built. A null symbol or interval follows the chart. */

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { EventWatchSchema, NewsWatchSchema, SymbolId } from './agent.js';
-import { IndicatorInputValuesSchema } from './indicator.js';
+import { IndicatorInputValuesSchema, PRICE_SOURCES } from './indicator.js';
 import { INTERVALS } from './market-data.js';
 
 export const ALERT_FREQUENCIES = ['once', 'once-per-bar', 'once-per-bar-close', 'every-time'] as const;
@@ -22,7 +22,7 @@ const indicator = z.strictObject({ id: z.string().regex(/^[a-z][a-z0-9]{0,39}$/)
 const onIndicator = { symbol: SymbolId, interval, indicator };
 /** Shared by the alert and the chart indicator, so both find the same divergences. */
 export const MACD_DIVERGENCE_DEFAULTS = {
-  fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA',
+  fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA', source: 'close',
   oscillator: 'macd', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60,
 } as const;
 const defaults = MACD_DIVERGENCE_DEFAULTS;
@@ -42,7 +42,8 @@ export const AlertConditionSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('macd-divergence'), symbol: SymbolId, interval,
     kinds: z.array(z.enum(DIVERGENCE_KINDS)).min(1).refine(k => new Set(k).size === k.length, { message: 'kinds must be unique' }),
     macd: z.strictObject({ fastLength: length.default(defaults.fastLength), slowLength: length.default(defaults.slowLength), signalLength: length.default(defaults.signalLength),
-      oscillatorMaType: maType.default(defaults.oscillatorMaType), signalMaType: maType.default(defaults.signalMaType) }).prefault({}),
+      oscillatorMaType: maType.default(defaults.oscillatorMaType), signalMaType: maType.default(defaults.signalMaType),
+      source: z.enum(PRICE_SOURCES).default(defaults.source) }).prefault({}),
     oscillator: z.enum(['macd', 'histogram']).default(defaults.oscillator), pivotLeft: pivot.default(defaults.pivotLeft), pivotRight: pivot.default(defaults.pivotRight),
     minBars: z.number().int().min(1).default(defaults.minBars), maxBars: z.number().int().max(200).default(defaults.maxBars) })
     .refine(c => c.minBars < c.maxBars, { message: 'minBars must be below maxBars', path: ['maxBars'] }),

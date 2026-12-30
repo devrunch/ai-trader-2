@@ -41,13 +41,17 @@ class FakeMarketDataModule {}
 @Global() @Module({ providers: [{ provide: DB, useValue: {} }, { provide: CurrentUser, useValue: {} }, SessionGuard, CsrfHeaderGuard], exports: [DB, CurrentUser, SessionGuard, CsrfHeaderGuard] })
 class FakeAuthModule {}
 
-const condition = AlertConditionSchema.parse({ kind: 'macd-divergence', symbol: 'NSE:TEST', interval: '1', kinds: [...DIVERGENCE_KINDS] });
-const alert: Alert = { id: 'a', userId: 'u1', condition, frequency: 'every-time', expiry: '30d', note: null, channels: { sound: true, email: false }, state: 'active',
-  eval: {}, waiting: false, lastError: null, fireCount: 0, lastFiredAt: null, lastCheckedAt: null, expiresAt: Date.now() + 86_400_000, createdAt: 0, updatedAt: 0 };
+const conditionOn = (macd: object) => AlertConditionSchema.parse({ kind: 'macd-divergence', symbol: 'NSE:TEST', interval: '1', kinds: [...DIVERGENCE_KINDS], macd });
+const alertOn = (macd: object): Alert => ({ id: 'a', userId: 'u1', condition: conditionOn(macd), frequency: 'every-time', expiry: '30d', note: null, channels: { sound: true, email: false }, state: 'active',
+  eval: {}, waiting: false, lastError: null, fireCount: 0, lastFiredAt: null, lastCheckedAt: null, expiresAt: Date.now() + 86_400_000, createdAt: 0, updatedAt: 0 });
 const LABELS = { 'regular-bullish': 'Bull', 'regular-bearish': 'Bear', 'hidden-bullish': 'H Bull', 'hidden-bearish': 'H Bear' } as const;
 
 describe('chart and alert divergences', () => {
-  it('the alert and the chart report the same divergences for the same bars', async () => {
+  it.each([
+    ['default inputs', {}],
+    ['source hl2', { source: 'hl2' }],
+  ])('the alert and the chart report the same divergences for the same bars with %s', async (_name, inputs) => {
+    vi.mocked(evaluate).mockClear();
     const module = await Test.createTestingModule({ imports: [IndicatorsModule] }).overrideModule(MarketDataModule).useModule(FakeMarketDataModule)
       .overrideModule(AuthModule).useModule(FakeAuthModule).compile();
     const indicators = module.get(IndicatorService);
@@ -56,9 +60,9 @@ describe('chart and alert divergences', () => {
       series: { onBars: (spec: Parameters<IndicatorService['computeOnBars']>[0], bars: Bar[]) => indicators.computeOnBars(spec, bars, { interval: '1' }) },
     } } as unknown as RunContext;
 
-    await judgeBars(ctx, { symbol: 'NSE:TEST', interval: '1' }, [alert]);
+    await judgeBars(ctx, { symbol: 'NSE:TEST', interval: '1' }, [alertOn(inputs)]);
     const seen = vi.mocked(evaluate).mock.calls[0]?.[1] as Extract<Observation, { kind: 'divergence' }>;
-    const chart = await indicators.compute({ symbol: 'NSE:TEST', interval: '1', indicator: { kind: 'builtin', id: 'macddiv', inputs: {} }, range: { limit: 500 } });
+    const chart = await indicators.compute({ symbol: 'NSE:TEST', interval: '1', indicator: { kind: 'builtin', id: 'macddiv', inputs }, range: { limit: 500 } });
 
     // The alert looks at confirmations in the last 100 bars; a pivot is confirmed 5 bars after it.
     const oldest = history.at(-100)?.time ?? 0;

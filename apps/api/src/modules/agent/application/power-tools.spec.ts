@@ -107,7 +107,7 @@ describe('assistant power tools', () => {
     const condition = { kind: 'macd-divergence', symbol: 'NSE:NIFTY', interval: '15', kinds: ['regular-bullish'] };
     expect(await alert?.call(ctx, { condition, frequency: 'every-time', note: 'check volume' })).toMatchObject({ ok: true, data: { id: 'a' } });
     expect(alerts.create).toHaveBeenCalledWith('u1', { condition: { ...condition, oscillator: 'macd', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60,
-      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA' } },
+      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA', source: 'close' } },
       frequency: 'every-time', expiry: '30d', note: 'check volume', channels: { sound: true, email: false } });
   });
 

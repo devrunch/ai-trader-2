@@ -195,7 +195,8 @@ it('cancel keeps the stored style, reset to defaults restores the definition\'s 
 
 const macd: IndicatorDefinition = {
   ref: 'builtin:macd@1', id: 'macd', version: 1, name: 'MACD', shortName: 'MACD', overlay: false, levels: [],
-  inputs: [{ id: 'fastLength', title: 'Fast Length', type: 'int', default: 12 }], plots: [{ id: 'macd', title: 'MACD', kind: 'line', color: 'blue', lineWidth: 1 }],
+  inputs: [{ id: 'fastLength', title: 'Fast Length', type: 'int', default: 12 }, { id: 'source', title: 'Source', type: 'source', default: 'close' }],
+  plots: [{ id: 'macd', title: 'MACD', kind: 'line', color: 'blue', lineWidth: 1 }],
 };
 
 function AddHarness() {
@@ -226,6 +227,15 @@ it.each(['macd', 'macddiv'])('starts a %s indicator on the divergence condition 
   expect(screen.getByLabelText<HTMLSelectElement>('Condition').value).toBe('macd-divergence');
   expect((await screen.findByLabelText<HTMLInputElement>('Fast Length')).value).toBe('8');
   expect(screen.getByText(/confirmed, 3 bars after it/)).toBeDefined();
+});
+
+it.each([['macd', 1], ['macddiv', 4]])('carries the price source of a %s indicator, ticking %i divergence kinds', async (id, ticked) => {
+  server.use(http.get('*/v1/indicators', () => HttpResponse.json({ indicators: [rsi, macd] })));
+  useIndicatorStore.setState({ items: [{ key: 'm', id, inputs: { source: 'hl2' } }] });
+  render(<Providers><AddHarness /></Providers>);
+  fireEvent.click(screen.getByRole('button', { name: 'Add alert' }));
+  expect((await screen.findByLabelText<HTMLSelectElement>('Source')).value).toBe('hl2');
+  expect(screen.getAllByRole<HTMLInputElement>('checkbox', { name: /divergence|Bull|Bear/i }).filter(box => box.checked)).toHaveLength(ticked);
 });
 
 it('offers no alert on a Pine script', () => {

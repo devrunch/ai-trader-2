@@ -8,11 +8,15 @@ const indicator = { id: 'rsi' };
 describe('AlertConditionSchema', () => {
   it('applies divergence defaults', () => {
     expect(AlertConditionSchema.parse(divergence)).toEqual({ ...divergence,
-      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA' },
+      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA', source: 'close' },
       oscillator: 'macd', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60 });
   });
   it('fills the rest of a partly given MACD', () => {
     expect(AlertConditionSchema.parse({ ...divergence, macd: { fastLength: 8 } })).toMatchObject({ macd: { fastLength: 8, slowLength: 26 } });
+  });
+  it('takes a MACD price source and rejects anything else', () => {
+    expect(AlertConditionSchema.parse({ ...divergence, macd: { source: 'hl2' } })).toMatchObject({ macd: { source: 'hl2' } });
+    expect(AlertConditionSchema.safeParse({ ...divergence, macd: { source: 'volume' } }).success).toBe(false);
   });
   it('rejects repeated or missing divergence kinds and minBars not below maxBars', () => {
     expect(AlertConditionSchema.safeParse({ ...divergence, kinds: [] }).success).toBe(false);
