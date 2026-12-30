@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ActionCardSchema, INTERVALS, type ActionCardDto, type AgentAction } from '@aitrader/contracts';
 import { apiFetch } from '../../shared/api';
 import { Button } from '../../shared/ui/button';
+import { ALERTS_KEY } from '../alerts';
 import { useIndicatorStore } from '../indicators';
 import { useChatActions } from './chat-actions';
 import { describeOrder, OrderSummary } from './order-summary';
@@ -21,6 +22,7 @@ const describe = (action: AgentAction): string => {
     case 'set-indicator-inputs': return `Change ${action.indicatorId.toUpperCase()}${matchText(action.match)} to ${inputsText(action.inputs)}`;
     case 'add-pine': return `Save “${action.name}” to My scripts and add it to the chart`;
     case 'place-order': return describeOrder(action);
+    case 'delete-alert': return `Delete the alert “${action.title}”`;
     case 'open-symbol': return `Open ${action.symbol}${action.interval ? ` on ${action.interval}` : ''}`;
     case 'draw': {
       const { intent } = action;
@@ -61,6 +63,7 @@ export function ActionCard({ proposed }: { proposed: ActionCardDto }) {
       void client.invalidateQueries({ queryKey: ['pine-scripts'] });
       addPine(done.source, done.check.definition);
     } else if (done.kind === 'place-order') return; // the server placed it on apply
+    else if (done.kind === 'delete-alert') void client.invalidateQueries({ queryKey: ALERTS_KEY });
     else if (done.kind === 'open-symbol') host.openSymbol(done.symbol, done.interval);
     else if (applied.drawing && applied.drawing.segments.length > 0) host.addDrawing(applied.id, applied.drawing);
     else throw new Error(applied.drawing?.note ?? 'Nothing to draw');
@@ -126,7 +129,7 @@ function Fields({ action, onChange }: { action: AgentAction; onChange: (next: Ag
     }
     return null;
   }
-  if (action.kind === 'add-pine' || action.kind === 'place-order' || action.kind === 'remove-indicator') return null;
+  if (action.kind === 'add-pine' || action.kind === 'place-order' || action.kind === 'remove-indicator' || action.kind === 'delete-alert') return null;
   if (action.kind === 'open-symbol') {
     return <div className="flex flex-wrap gap-2">
       <label className="flex items-center gap-1">Symbol<input aria-label="Symbol" value={action.symbol} onChange={e => { onChange({ ...action, symbol: e.target.value.toUpperCase() }); }}

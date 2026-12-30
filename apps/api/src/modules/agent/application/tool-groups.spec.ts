@@ -17,6 +17,10 @@ describe('tool groups', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
+  it('loads the alert tools with execution', () => {
+    expect(TOOL_GROUPS.execution).toEqual(expect.arrayContaining(['createAlert', 'listAlerts', 'editAlert', 'pauseAlert', 'resumeAlert', 'deleteAlert']));
+  });
+
   it('names the eight groups', () => {
     expect(Object.keys(TOOL_GROUPS).sort()).toEqual(['chart', 'events', 'execution', 'news-deep', 'options', 'research', 'screening', 'strategies']);
   });

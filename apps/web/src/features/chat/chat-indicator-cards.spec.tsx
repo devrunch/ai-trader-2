@@ -63,3 +63,21 @@ it('changes the settings of an indicator on the chart and changes nothing when i
   expect(useIndicatorStore.getState().items).toMatchObject([{ id: 'rsi', inputs: { length: 9, source: 'close' } }]);
   expect(useIndicatorStore.getState().updateMatching('macd', {}, { fast: 5 })).toBe(0);
 });
+
+it('asks before an alert is deleted: a card that applies on the user\'s click', async () => {
+  const removal = { kind: 'delete-alert', alertId: '00000000-0000-4000-8000-0000000000d1', title: 'NSE:NIFTY crosses above 24500' };
+  let applies = 0;
+  server.use(
+    http.post('/api/v1/agent/chat', () => sse([{ type: 'start', messageId: 'a1' }, { type: 'tool-input-available', toolCallId: 't1', toolName: 'deleteAlert', input: {} },
+      { type: 'tool-output-available', toolCallId: 't1', output: { ok: true, data: card({ action: removal }) } }, { type: 'finish' }])),
+    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(card({ action: removal }))),
+    http.post(`/api/v1/agent/actions/${cardId}/apply`, () => { applies += 1; return HttpResponse.json(card({ action: removal, state: 'applied' })); }),
+  );
+  render(<Providers><ChatPanel /></Providers>);
+  await ask('delete my nifty alert');
+  expect(await screen.findByText('Delete the alert “NSE:NIFTY crosses above 24500”')).toBeDefined();
+  expect(applies).toBe(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  expect(await screen.findByText('applied')).toBeDefined();
+  expect(applies).toBe(1);
+});

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { AlertConditionSchema, UserAlertCreateSchema, type AgentAction, type DeskTask, CalendarQuerySchema, PAPER_PRODUCTS, TaskTriggerSchema, UNIVERSES, WATCH_MARKETS, type CalendarQuery, type SentimentTrend, type TaskTrigger, type UserAlertCreate } from '@aitrader/contracts';
-import { ValidationError } from '../../../shared/errors';
+import { ALERT_EXPIRIES, ALERT_FREQUENCIES, AlertConditionSchema, UserAlertCreateSchema, type AgentAction, type DeskTask, CalendarQuerySchema, PAPER_PRODUCTS, TaskTriggerSchema, UNIVERSES, WATCH_MARKETS, type CalendarQuery, type SentimentTrend, type TaskTrigger, type UserAlert, type UserAlertCreate, type UserAlertList, type UserAlertUpdate } from '@aitrader/contracts';
+import { NotFoundError, ValidationError } from '../../../shared/errors';
 import { autoTradeBlocks } from '../domain/auto-trade';
 import { calculate, CalcError } from '../domain/calculator';
 import { describeWatch } from '../domain/watch';
@@ -128,6 +128,59 @@ export interface AlertDesk { create(userId: string, input: UserAlertCreate): Pro
 const AlertInput = z.strictObject({ ...UserAlertCreateSchema.shape, condition: orJsonString(AlertConditionSchema),
   channels: orJsonString(UserAlertCreateSchema.shape.channels.unwrap()).optional() }).transform((input): unknown => input).pipe(UserAlertCreateSchema);
 
+export interface AlertBook {
+  list(userId: string): Promise<UserAlertList>;
+  update(userId: string, id: string, input: UserAlertUpdate): Promise<UserAlert>;
+  setState(userId: string, id: string, state: 'active' | 'paused'): Promise<UserAlert>;
+}
+
+/** What the model needs to name an alert and say how it is doing. */
+const alertRow = ({ id, title, state, path, waiting, overCap }: UserAlert) => ({ id, title, state, path, waiting, overCap });
+
+async function findAlert(alerts: AlertBook, userId: string, id: string): Promise<UserAlert> {
+  const found = (await alerts.list(userId)).items.find(a => a.id === id);
+  if (!found) throw new NotFoundError('Alert not found');
+  return found;
+}
+
+const AlertEdit = z.strictObject({
+  alertId: z.uuid(), condition: orJsonString(z.record(z.string(), z.unknown())).optional(),
+  frequency: z.enum(ALERT_FREQUENCIES).optional(), expiry: z.enum(ALERT_EXPIRIES).optional(), note: z.string().max(300).optional(),
+  channels: orJsonString(z.strictObject({ sound: z.boolean().optional(), email: z.boolean().optional() })).optional(),
+}).refine(change => Object.keys(change).length > 1, { message: 'give something to change', path: ['alertId'] });
+
+/** The whole alert with the changes laid over it; a new condition kind replaces the condition. */
+function edited(current: UserAlert, change: z.infer<typeof AlertEdit>): UserAlertUpdate {
+  const patch = change.condition ?? {};
+  const replaces = 'kind' in patch && patch['kind'] !== current.condition.kind;
+  const input = UserAlertCreateSchema.safeParse({
+    condition: replaces ? patch : { ...current.condition, ...patch }, frequency: change.frequency ?? current.frequency, expiry: change.expiry ?? current.expiry,
+    note: change.note ?? current.note ?? undefined, channels: { ...current.channels, ...change.channels },
+  });
+  if (!input.success) throw new ValidationError(input.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join('; '));
+  return input.data;
+}
+
+/** The user's existing alerts. Deleting only proposes a card: the alert goes when the user applies it. */
+export function buildAlertTools(alerts: AlertBook, propose: (userId: string, action: AgentAction) => Promise<unknown>, deps: GuardDeps): Array<GuardedTool<unknown, unknown>> {
+  const ById = z.strictObject({ alertId: z.uuid() });
+  return [
+    guardedTool({ name: 'listAlerts', description: 'The user\'s alerts with their ids. Call before changing one.',
+      input: z.looseObject({}), run: async (_input, ctx) => (await alerts.list(ctx.userId)).items.map(alertRow) }, deps),
+    guardedTool({ name: 'editAlert', description: 'Change an alert: give only what changes (condition takes just the fields to change, e.g. {level}). This starts it again, also if it fired or expired.',
+      input: AlertEdit, run: async (change, ctx) => alertRow(await alerts.update(ctx.userId, change.alertId, edited(await findAlert(alerts, ctx.userId, change.alertId), change))) }, deps),
+    guardedTool({ name: 'pauseAlert', description: 'Pause an active alert.',
+      input: ById, run: async (o, ctx) => alertRow(await alerts.setState(ctx.userId, o.alertId, 'paused')) }, deps),
+    guardedTool({ name: 'resumeAlert', description: 'Resume a paused or fired alert.',
+      input: ById, run: async (o, ctx) => alertRow(await alerts.setState(ctx.userId, o.alertId, 'active')) }, deps),
+    guardedTool({ name: 'deleteAlert', description: 'Ask the user to delete an alert: shows a card, and nothing is deleted until they press Apply on it. A yes typed in chat does not delete; point them to the card.',
+      input: ById, run: async (o, ctx) => {
+        const { id, title } = await findAlert(alerts, ctx.userId, o.alertId);
+        return propose(ctx.userId, { kind: 'delete-alert', alertId: id, title });
+      } }, deps),
+  ];
+}
+
 export interface TaskDesk {
   create(userId: string, threadId: string, input: { title: string; instruction: string; trigger: TaskTrigger; maxRuns?: number | undefined; expiresInDays?: number | undefined; desk?: DeskTask | null | undefined }): Promise<unknown>;
   list(userId: string): Promise<unknown>;
@@ -154,14 +207,9 @@ export function buildTaskTools(tasks: TaskDesk, alerts: AlertDesk, deps: GuardDe
       run: (input, ctx) => withSay(tasks.create(ctx.userId, ctx.conversationId, input)) }, deps),
     guardedTool({ name: 'createAlert',
       description: 'Set an alert for the user: a notification when a condition is met, with no assistant run. '
-        + 'Prefer this over scheduleTask when the user only wants to be told ("alert me when NIFTY goes above 24,500"). condition.kind and its fields: '
-        + 'price-cross {symbol, direction: up|down|either, level}; price-range {symbol, mode: enters|exits, low, high}; price-move {symbol, percent, direction, minutes 1-240}; '
-        + 'indicator-value {symbol, interval, indicator: {id, inputs}, plot?, direction, value}; indicator-plots {symbol, interval, indicator, plot, otherPlot, direction}; '
-        + 'price-indicator {symbol, interval, indicator, plot?, direction}; '
-        + 'macd-divergence {symbol, interval, kinds: regular-bullish|regular-bearish|hidden-bullish|hidden-bearish, optional macd, oscillator, pivotLeft, pivotRight, minBars, maxBars}; '
-        + 'news {markets, symbols, keywords, minImpact, minSentiment?, minSources?}; event {countries, title?, minImpact: High|Medium|Low, afterMinutes, minSurprise?, minSurpriseZ?}. '
-        + 'frequency: once (default), once-per-bar, once-per-bar-close or every-time; the per-bar ones need condition.interval; macd-divergence, news and event take only once or every-time. '
-        + 'expiry: 1d, 7d, 30d (default), 90d or 1y. note: at most 300 characters. channels: {sound (default true), email (default false)}.',
+        + 'Prefer this over scheduleTask when the user only wants to be told ("alert me when NIFTY goes above 24,500"). '
+        + 'Conditions: price level, range or % move, indicator value or cross, MACD divergence, news, calendar release. '
+        + 'frequency: the per-bar ones need condition.interval; macd-divergence, news and event take only once or every-time.',
       input: AlertInput,
       run: (input, ctx) => withSay(alerts.create(ctx.userId, input)) }, deps),
     guardedTool({ name: 'watchNews',
