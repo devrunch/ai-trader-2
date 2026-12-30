@@ -41,7 +41,7 @@ jscpd: Found 0 clones
 ## Review fixes
 
 - A symbol or interval change no longer touches the removed chart.
-- A drag needs a few pixels of movement; saves of one alert go in order; a drop on an alert that has since fired or paused saves nothing.
+- A drag of an alert line needs 4 px of movement (paper stop/target lines move on any distance); saves of one alert go in order; a drop or queued save on an alert that has since fired or paused saves nothing.
 - The + button's click uses the price on its label.
 - All chart wording is approved text: the drag handle is named by the alert's title, the dialog closes with `Close`.
 
@@ -71,3 +71,15 @@ None.
 - A divergence line starting before the returned range is dropped.
 - Real-world check on the live site: drag, markers and divergence lines on a streaming symbol.
 - README notes: the chart now depends on `alerts`; alerts plug into the chart through `features/alerts/index.ts`.
+
+## Final review fixes
+
+- A MACD divergence condition takes `macd.source` (default `close`; stored alerts need no migration). The legend action carries it, and the alert computes MACD on it. Parity is tested for the default and `hl2`.
+- The divergence form shows the indicator's own `Source` setting, under the catalogue's name.
+- The + button sits inside the price scale, below the other chart controls, and hides while the pointer is on one or where it would cover one.
+- Paper stop/target lines drag as before; the 4 px threshold applies to alert lines only.
+- A queued save re-reads the alert from the server's list and saves only while it is still active.
+- An alert added from MACD Divergence starts with all four kinds ticked, as the chart draws them.
+- Still open: divergence labels sit at the second turning point, not the confirmation bar; `price-range` alerts draw no lines; the alert computes MACD on 500 bars without a warm-up prefix; alert handles take no keys.
+- Not checked in a browser: the + button next to an open paper order.
+
