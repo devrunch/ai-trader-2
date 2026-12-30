@@ -22,6 +22,7 @@ Owner rule (2026-11-10): build everything that can be built now; anything that c
 | T14 | **Plan replay lands in the track record:** `plan-backfill` at 05:40 IST records the 13 XAUUSD desk trades (replay of 19 Oct–27 Nov), then `plan-grading` scores them; check `/api/v1/admin/track-record` | The 2026-12-01 05:40 IST run | self-improvement |
 | T15 | **Database slowdowns under market-hours load** (3 Dec 09:19-09:32 IST then a restart; 4 Dec 14:23-15:21 IST): read Admin, Logs for `Candle storage unavailable: <reason>` and `database connections exhausted`, then fix the cause (pool size, Postgres memory, or the slow query) | The next NSE session after 6 Dec; the reasons are logged since `596ae69` | ops |
 | T16 | **Alerts end to end (ALERTS phase 1):** a price alert firing live on an NSE symbol (toast, sound, desktop notification, email), a % move on a delayed US symbol, a MACD divergence alert on a closed bar, the late-banner after stopping the minute job; on the chart (ALERTS-2): right-click and + `Add alert at {price}`, dragging a line, fire markers, MACD Divergence lines live, dark theme and touch | NSE and US market hours; a signed-in browser | ALERTS-1, ALERTS-2 |
+| T17 | **Continuous futures history** (`NSE:NIFTY1!`, `MCX:GOLD1!`): built in `2078e39` (front-month contracts stitched, next contract stands in for one Kite no longer serves). Check a NIFTY1! chart and a desk replay show fresh sessions per date | Zerodha connected from `/admin` | market-data |
 
 ## Known bugs (found in the UI review, 2026-11-10)
 
@@ -35,30 +36,25 @@ Live on Coolify (Novam server) at https://ai-trader.app.outlfy.com; the EC2 box 
 - Paper trading in every currency (P5-9); watchlist (P9-3); price alerts (P9-4) and indicator alerts (P9-5)
 - Notifications and Resend email (P9-2); news ingest
 - Assistant working memory (P7-9); day-trader skills and risk gate (P8-1)
-- Economic calendar and Home with the pre-market brief (P9-6)
+- Economic calendar with India releases (RBI MPC, MoSPI) and Home with the pre-market brief (P9-6); rule-based news impact tags (P9-8)
 - Compute on Lambda and the assistant's `runBacktest` (P6-7)
 - Bar replay (P11-1); second-based intervals 1S/5S/15S/30S (P11-2)
-- Indicators: P4-1..5, P4-6 Pine runtime, P4-8b Style and Visibility tabs, P4-9 indicator on indicator, P4-10 presets and templates, P4-13a/b (53 built-ins)
+- Indicators: P4-1..5, P4-6 Pine runtime, P4-12 Pine editor and My scripts, P4-8b Style and Visibility tabs, P4-9 indicator on indicator, P4-10 presets and templates, P4-13a/b (53 built-ins)
 - Deploy: bare-metal kit (P10-1/2) and Docker/Coolify kit (P10-5/6)
 
 ## Pending build work
 
 | Area | Item | Notes |
 |---|---|---|
-| Phase 4 | P4-12 Pine editor | Branch `task/P4-12-pine-editor` on the worker remote, not merged |
 | Phase 4 | P4-7 TradingView parity fixtures | Needs captured TradingView values (T10) |
 | Zerodha | Auto-login fails from the Coolify server's IP | Manual daily connect until fixed (T12) |
-| Calendar | RBI and other Indian events missing from the feed | |
 | UI | Fuller phone layout pass | Phone toolbar done (UI-3) |
 | Performance | API search index memory (~200 MB) | A compact form cost 5x query time and saved no memory; revisit |
-| Phase 9 | News impact tagging | |
-| Market data | History for continuous futures (`NSE:NIFTY1!`, `MCX:GOLD1!`, ...) | `fill-history.ts` refuses `1!` ("P2-8"); the desk time machine sees only bars the live feed stored, which stop in October. A NIFTY1! replay (2026-12-01) saw one stale session for every date; the desk now stops on bars over 3 days old. Replay indices (`NSE:NIFTY`) until this is built |
 | Agent | Self-improvement part 4: loss notes become a *proposed* prompt version the owner approves | Needs a draft state in the prompt registry and Admin wording agreed with the owner first |
 | Alerts | FCM push to phones (ALERTS Task 17) | Owner skipped for now (2026-12-30); needs a Firebase project and key |
 | Alerts | Readiness and the periodic tick reload assume one API instance | With two, the instance not running the minute job reports `user-alerts` down; prod runs one |
-| Market data | `RequestSubscription.acquire`: a failed first `leases.add` drops the whole count, including callers that joined while it was pending | Found in LIVE-LEASE (2026-12-30); the per-subscription leak itself is fixed |
 | Alerts | Deferred review minors | Listed in `docs/tasks/ALERTS-1.result.md` |
-| Tests | `chat.spec.tsx` Pine apply test flakes under `check:fast` (API and web tests in parallel) | Passes alone; already at a 4 s wait, so look at worker contention, not the timeout |
+| Tests | `chat.spec.tsx` Pine apply test flakes under `check:fast` (API and web tests in parallel) | Passes alone in 79 ms against a 4 s wait (2026-12-30), so slowness alone is unlikely: look for a race after Apply (the `pine-scripts` refetch, the indicator-store add) under full `check:code` load |
 
 Removed by owner 2026-11-12:
 - Telegram (FR-NT-2).
