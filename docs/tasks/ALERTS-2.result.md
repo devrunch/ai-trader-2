@@ -31,12 +31,19 @@ Chart (Task 15):
 - Command: `pnpm check:code`, exit 0.
 
 ```
-Test Files  396 passed | 1 skipped (397)     Tests  2908 passed | 2 skipped (2910)
+Test Files  396 passed | 1 skipped (397)     Tests  2917 passed | 2 skipped (2919)
 Test Files  34 passed (34)                   Tests  155 passed | 2 skipped (157)
 jscpd: Found 0 clones
 ```
 
 - A throwaway headless Edge run of the real chart library with a faked API (not committed): lines, labels, marker, drag, + button, right-click and prefill worked with no page errors.
+
+## Review fixes
+
+- A symbol or interval change no longer touches the removed chart.
+- A drag needs a few pixels of movement; saves of one alert go in order; a drop on an alert that has since fired or paused saves nothing.
+- The + button's click uses the price on its label.
+- All chart wording is approved text: the drag handle is named by the alert's title, the dialog closes with `Close`.
 
 ## Versions installed
 
@@ -45,7 +52,7 @@ None.
 ## Deviations from the brief, and why
 
 - The fires route gained `symbol`: the newest 200 of all symbols is not the newest 200 of this one.
-- Fire markers cover every interval's fires for the symbol (owner decision), placed by `firedAt`.
+- Fire markers cover every interval's fires for the symbol (owner decision). Each sits on the judged bar (`barTime`) when the alert's interval is none, the chart's or finer; otherwise on the fire time. Replay shows no fire after its last bar.
 - Fire text shows when the pointer is on the marked bar, not only on the arrow.
 - Alert lines are DOM lines with a handle on the price scale, as paper stops are, rather than library price lines, which cannot be dragged.
 - A price alert opened from the chart starts on "crosses" (either direction): the clicked price can be on either side of the last one.
@@ -54,11 +61,13 @@ None.
 
 ## Follow-ups
 
-- A caught-up fire is marked where it was detected (`firedAt`), not at the bar it happened on.
+- A fire from a coarser-interval alert is marked by its fire time, so a once-per-bar-close one lands on the bar after the close.
+- A drag is a full update: it re-arms the alert and restarts its expiry window.
+- Not checked: dark theme, touch drag, a live stream.
 - A fire made while the market is shut is marked on the last bar before it; on 1D a fire before the session's first trade lands on the previous day.
 - The alert looks at the last 100 bars of confirmations; the chart draws every divergence in its range.
 - The built-in's Pine source draws no lines.
 - A bar usually redraws twice (on close and on the next bar); on a delayed feed running ahead of its delay the last bar may still read as forming.
 - A divergence line starting before the returned range is dropped.
-- Real-world check on the live site: drag, markers and divergence lines on a streaming symbol, and touch drag on a phone.
+- Real-world check on the live site: drag, markers and divergence lines on a streaming symbol.
 - README notes: the chart now depends on `alerts`; alerts plug into the chart through `features/alerts/index.ts`.
