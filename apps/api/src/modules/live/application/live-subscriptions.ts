@@ -7,7 +7,7 @@ type Emit = (event: string, payload: unknown) => boolean;
 interface Client { userId: string; emit: Emit; subscriptionIds: Set<string>; pendingSubscriptions: number; calls: number[] }
 interface Subscription {
   id: string; socketId: string; instrumentId: string; interval: Interval; emit: Emit;
-  buffering: boolean; pending: BarUpdate[]; rawBucket: Map<number, LiveBar>; bucket: number | undefined;
+  leased: boolean; buffering: boolean; pending: BarUpdate[]; rawBucket: Map<number, LiveBar>; bucket: number | undefined;
   lastSeq: number; resyncSent: boolean; unwatch: () => void; pendingSeconds: Array<{ kind: 'forming' | 'closed'; bar: LiveBar }>;
 }
 type LiveAck = ReturnType<typeof LiveAckSchema.parse>;
@@ -58,7 +58,7 @@ export class LiveSubscriptions {
     if (!instrumentId) return failure('NOT_FOUND', 'Unknown symbol');
     const id = randomUUID();
     const sub: Subscription = { id, socketId, instrumentId, interval: parsed.data.interval, emit: client.emit,
-      buffering: true, pending: [], rawBucket: new Map(), bucket: undefined, lastSeq: parsed.data.afterSeq ?? 0,
+      leased: false, buffering: true, pending: [], rawBucket: new Map(), bucket: undefined, lastSeq: parsed.data.afterSeq ?? 0,
       resyncSent: false, unwatch: () => undefined, pendingSeconds: [] };
     const subs = this.byInstrument.get(instrumentId) ?? new Set<string>();
     subs.add(id); this.byInstrument.set(instrumentId, subs); this.subscriptions.set(id, sub); client.subscriptionIds.add(id);
@@ -71,6 +71,9 @@ export class LiveSubscriptions {
     }
     try {
       await this.data.acquire(instrumentId);
+      // Removed while acquiring: remove() saw no lease, so it is returned here.
+      if (this.subscriptions.has(id)) sub.leased = true;
+      else await this.data.release(instrumentId);
       if (seconds) {
         await this.data.acquireSeconds(instrumentId, seconds);
         const page = await this.data.read(instrumentId, seconds, SECONDS_SNAPSHOT);
@@ -246,7 +249,9 @@ export class LiveSubscriptions {
     const client = this.clients.get(sub.socketId); client?.subscriptionIds.delete(id);
     if (isSecondInterval(sub.interval)) await this.data.releaseSeconds(sub.instrumentId, sub.interval).catch(() => undefined);
     const ids = this.byInstrument.get(sub.instrumentId); ids?.delete(id);
-    if (ids?.size === 0) { this.byInstrument.delete(sub.instrumentId); this.lastSeq.delete(sub.instrumentId); await this.data.release(sub.instrumentId); }
+    if (ids?.size === 0) { this.byInstrument.delete(sub.instrumentId); this.lastSeq.delete(sub.instrumentId); }
+    // Leases are counted per subscription, so each returns its own.
+    if (sub.leased) await this.data.release(sub.instrumentId);
   }
 
   private rateAllowed(client: Client): boolean {
