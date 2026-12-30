@@ -21,7 +21,7 @@ Owner rule (2026-11-10): build everything that can be built now; anything that c
 | T13 | **Closing-auction calendar change on 2026-12-07** (auction moves to 15:30–15:40) | That date; the 15:50 data report flags any drift | P3-7 |
 | T14 | **Plan replay lands in the track record:** `plan-backfill` at 05:40 IST records the 13 XAUUSD desk trades (replay of 19 Oct–27 Nov), then `plan-grading` scores them; check `/api/v1/admin/track-record` | The 2026-12-01 05:40 IST run | self-improvement |
 | T15 | **Database slowdowns under market-hours load** (3 Dec 09:19-09:32 IST then a restart; 4 Dec 14:23-15:21 IST): read Admin, Logs for `Candle storage unavailable: <reason>` and `database connections exhausted`, then fix the cause (pool size, Postgres memory, or the slow query) | The next NSE session after 6 Dec; the reasons are logged since `596ae69` | ops |
-| T16 | **Alerts end to end (ALERTS phase 1):** a price alert firing live on an NSE symbol (toast, sound, desktop notification, email), a % move on a delayed US symbol, a MACD divergence alert on a closed bar, and the late-banner after stopping the minute job | NSE and US market hours; a signed-in browser | ALERTS-1 |
+| T16 | **Alerts end to end (ALERTS phase 1):** a price alert firing live on an NSE symbol (toast, sound, desktop notification, email), a % move on a delayed US symbol, a MACD divergence alert on a closed bar, the late-banner after stopping the minute job; on the chart (ALERTS-2): right-click and + `Add alert at {price}`, dragging a line, fire markers, MACD Divergence lines live, dark theme and touch | NSE and US market hours; a signed-in browser | ALERTS-1, ALERTS-2 |
 
 ## Known bugs (found in the UI review, 2026-11-10)
 
