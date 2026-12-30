@@ -19,7 +19,7 @@ function setup(check: PineCheck = { ok: true, definition }) {
     get: (userId, id) => Promise.resolve(rows.get(id)?.userId === userId ? rows.get(id) ?? null : null) };
   const checkPine = vi.fn().mockResolvedValue(check);
   const savePine = vi.fn().mockResolvedValue('11111111-1111-4111-8111-111111111111');
-  const cards = new ActionCards(store, { indicators: () => [], draw: vi.fn(), checkPine, savePine, submitOrder: vi.fn() }, { now: () => 1_000, id: () => '00000000-0000-4000-8000-000000000001' });
+  const cards = new ActionCards(store, { indicators: () => [], draw: vi.fn(), checkPine, savePine, submitOrder: vi.fn(), deleteAlert: vi.fn() }, { now: () => 1_000, id: () => '00000000-0000-4000-8000-000000000001' });
   return { cards, checkPine, savePine, rows };
 }
 const tool = (cards: ActionCards) => buildActionTools(cards, deps).find(t => t.name === 'proposePineScript');
@@ -81,7 +81,7 @@ describe('place-order cards (FR-AG-17)', () => {
       save: (c, from) => { if (rows.get(c.id)?.state !== from) return Promise.resolve(false); rows.set(c.id, c); return Promise.resolve(true); },
       get: (userId, id) => Promise.resolve(rows.get(id)?.userId === userId ? rows.get(id) ?? null : null) };
     const submitOrder = vi.fn().mockResolvedValue('agent-card-1234abcd');
-    const cards = new ActionCards(store, { indicators: () => [], draw: vi.fn(), checkPine: vi.fn(), savePine: vi.fn(), submitOrder }, { now: () => 1_000, id: () => '00000000-0000-4000-8000-000000000002' });
+    const cards = new ActionCards(store, { indicators: () => [], draw: vi.fn(), checkPine: vi.fn(), savePine: vi.fn(), submitOrder, deleteAlert: vi.fn() }, { now: () => 1_000, id: () => '00000000-0000-4000-8000-000000000002' });
     return { cards, submitOrder };
   }
 

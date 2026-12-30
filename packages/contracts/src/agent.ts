@@ -62,9 +62,11 @@ const AddPine = z.strictObject({ kind: z.literal('add-pine'), name: z.string().t
 const PlaceOrderAction = z.strictObject({ kind: z.literal('place-order'), symbol: SymbolId, side: z.enum(['buy', 'sell']), type: z.enum(['market', 'limit']), product: z.enum(PAPER_PRODUCTS),
   quantity: z.number().int().positive().max(1_000_000), limitPrice: z.number().positive().optional(), stopLoss: z.number().positive(), target: z.number().positive().optional(),
   rationale: z.string().max(500), clientOrderId: z.string().max(64).nullable() });
+/** Deleting one of the user's alerts waits for them; `title` is the server's, so the card names what goes. */
+const DeleteAlertAction = z.strictObject({ kind: z.literal('delete-alert'), alertId: z.uuid(), title: z.string() });
 /** What the model may propose directly; drawings go through their intent so the server computes the geometry. */
 export const ChartActionSchema = z.discriminatedUnion('kind', [AddIndicator, RemoveIndicator, SetIndicatorInputs, OpenSymbol]);
-export const AgentActionSchema = z.discriminatedUnion('kind', [AddIndicator, RemoveIndicator, SetIndicatorInputs, OpenSymbol, AddPine, PlaceOrderAction, z.strictObject({ kind: z.literal('draw'), intent: DrawingIntentSchema })]);
+export const AgentActionSchema = z.discriminatedUnion('kind', [AddIndicator, RemoveIndicator, SetIndicatorInputs, OpenSymbol, AddPine, PlaceOrderAction, DeleteAlertAction, z.strictObject({ kind: z.literal('draw'), intent: DrawingIntentSchema })]);
 export type AgentAction = z.infer<typeof AgentActionSchema>;
 export const ACTION_CARD_STATES = ['pending', 'applied', 'dismissed', 'expired', 'failed'] as const;
 export const ActionCardSchema = z.strictObject({

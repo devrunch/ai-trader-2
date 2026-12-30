@@ -22,7 +22,7 @@ const PLAIN: Record<string, string> = {
   getWatchlist: 'your watchlist', searchInstruments: 'symbol search', listUniverse: 'market lists', scanUniverse: 'scan', webSearch: 'web search', calculate: 'calculations',
   runBacktest: 'backtest', getOptionChain: 'options', getOptionsSummary: 'options', listIndicators: 'indicators',
   getWhatToWatch: 'what to watch', listTasks: 'your tasks', scheduleTask: 'tasks', watchEvent: 'tasks', watchMove: 'tasks', watchNews: 'tasks', watchScreen: 'tasks',
-  cancelTask: 'tasks', createAlert: 'alerts', placePaperOrder: 'paper orders', cancelPaperOrder: 'paper orders', closePaperPosition: 'paper orders',
+  cancelTask: 'tasks', createAlert: 'alerts', listAlerts: 'alerts', editAlert: 'alerts', pauseAlert: 'alerts', resumeAlert: 'alerts', placePaperOrder: 'paper orders', cancelPaperOrder: 'paper orders', closePaperPosition: 'paper orders',
   addToWatchlist: 'your watchlist', removeFromWatchlist: 'your watchlist', remember: 'what I know about you', forget: 'what I know about you', updateProfile: 'what I know about you',
   askDesk: 'AI Desk', saveStrategy: 'strategies',
 };
@@ -42,7 +42,8 @@ function ToolTrail({ parts }: { parts: Array<Part & ToolLike> }) {
 }
 
 const isPlainTool = (part: Part): part is Part & ToolLike => isTool(part) && part.type !== 'tool-useSkill' && part.type !== 'tool-presentTradePlan' && part.type !== 'tool-askDesk'
-  && part.type !== 'tool-proposeChartAction' && part.type !== 'tool-proposeDrawing' && part.type !== 'tool-showView' && part.type !== 'tool-showCustomView';
+  && part.type !== 'tool-proposeChartAction' && part.type !== 'tool-proposeDrawing' && part.type !== 'tool-showView' && part.type !== 'tool-showCustomView'
+  && part.type !== 'tool-deleteAlert';
 
 export function MessageParts({ parts, role }: { parts: UIMessage['parts']; role: UIMessage['role'] }) {
   // Runs of plain data lookups become one trail; everything the user acts on (cards, text, notices) stays as it is.
@@ -64,7 +65,7 @@ export function MessageParts({ parts, role }: { parts: UIMessage['parts']; role:
       if (plan) return <TradePlanCard key={i} plan={plan} />;
     }
     if (isTool(part)) {
-      const proposed = part.type === 'tool-proposeChartAction' || part.type === 'tool-proposeDrawing' ? proposal(part.output) : null;
+      const proposed = part.type === 'tool-proposeChartAction' || part.type === 'tool-proposeDrawing' || part.type === 'tool-deleteAlert' ? proposal(part.output) : null;
       return proposed ? <ActionCard key={i} proposed={proposed} /> : <ToolCard key={i} part={part} />;
     }
     return null;

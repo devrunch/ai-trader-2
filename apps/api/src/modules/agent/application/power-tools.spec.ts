@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentTrader, BackgroundRuns, type TradeRow } from './agent-trader';
 import type { AgentTask } from '../domain/agent-task';
 import type { BacktestNote } from '../domain/auto-trade';
-import { buildCalcTool, buildCalendarTools, buildNewsTools, buildPaperTools, buildSkillTools, buildTaskTools, buildWatchlistTools } from './power-tools';
+import { buildAlertTools, buildCalcTool, buildCalendarTools, buildNewsTools, buildPaperTools, buildSkillTools, buildTaskTools, buildWatchlistTools } from './power-tools';
+import { UserAlertCreateSchema, type AgentAction } from '@aitrader/contracts';
+import { UserAlerts, type AlertStore } from '../../user-alerts/application/index';
+import { ActionCards, type ActionCardStore } from './action-cards';
+import type { ActionCard } from '../domain/action-card';
 
 const ctx = { userId: 'u1', conversationId: '7d9f0a2e-0000-4000-8000-000000000001', turnId: 'turn-abcdef12' };
 const tenAm = Date.parse('2026-11-11T10:00:00+05:30');
@@ -367,3 +371,90 @@ it('turns the stop of a paper position into a trailing stop when given trailBy',
   expect(d.protect).toHaveBeenCalledWith('u1', { instrumentId: 'NSE:INFY', product: 'MIS', trailBy: 12 });
 });
 
+
+/** The real alerts service over an in-memory store, with the real confirm cards in front of deleting. */
+function alertsWorld() {
+  type Row = Parameters<AlertStore['insert']>[0];
+  const rows = new Map<string, Row>();
+  const own = (userId: string): Row[] => [...rows.values()].filter(a => a.userId === userId);
+  const store: AlertStore = {
+    insert: a => { rows.set(a.id, a); return Promise.resolve(); }, saveUser: a => { rows.set(a.id, a); return Promise.resolve(); },
+    saveEvaluation: () => Promise.resolve(true), get: (userId, id) => Promise.resolve(own(userId).find(a => a.id === id) ?? null),
+    list: userId => Promise.resolve(own(userId)), active: () => Promise.resolve([...rows.values()]),
+    countActive: userId => Promise.resolve(own(userId).filter(a => a.state === 'active').length),
+    softDelete: (_userId, ids) => { for (const id of ids) rows.delete(id); return Promise.resolve(ids.length); },
+  };
+  let n = 0;
+  const alerts = new UserAlerts(store, { insert: () => Promise.resolve(true), list: () => Promise.resolve([]), unseen: () => Promise.resolve(0), markSeen: () => Promise.resolve() },
+    { publish: () => Promise.resolve() }, { replayDone: () => Promise.resolve(), pathOf: () => 'tick', lastUpdateAt: () => null, judgedThrough: () => null, overCap: () => false },
+    { last: () => Promise.resolve(null) },
+    { clock: () => tenAm, id: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, warn: () => undefined, tickSymbolsPerUser: 10, evaluatorStale: () => false });
+  const saved = new Map<string, ActionCard>();
+  const cardStore: ActionCardStore = { create: c => { saved.set(c.id, c); return Promise.resolve(); }, save: c => { saved.set(c.id, c); return Promise.resolve(true); },
+    get: (userId, id) => Promise.resolve(saved.get(id)?.userId === userId ? saved.get(id) ?? null : null) };
+  const cards = new ActionCards(cardStore, { indicators: () => [], draw: vi.fn(), checkPine: vi.fn(), savePine: vi.fn(), submitOrder: vi.fn(),
+    deleteAlert: (userId, id) => alerts.remove(userId, [id]) }, { now: () => tenAm, id: () => '00000000-0000-4000-8000-0000000000cc' });
+  const tools = buildAlertTools(alerts, (userId: string, action: AgentAction) => cards.propose(userId, action), deps);
+  const call = async (name: string, input: unknown, userId = 'u1') => byName(tools, name)?.call({ ...ctx, userId }, input);
+  const make = () => alerts.create('u1', UserAlertCreateSchema.parse({ condition: { kind: 'price-cross', symbol: 'NSE:NIFTY', direction: 'up', level: 24500 }, note: 'breakout' }));
+  return { alerts, cards, call, make };
+}
+
+describe('alert tools', () => {
+  it('lists the user\'s alerts with their state and path', async () => {
+    const w = alertsWorld();
+    const { id } = await w.make();
+    expect(await w.call('listAlerts', {})).toStrictEqual({ ok: true, data: [{ id, title: 'NSE:NIFTY crosses above 24500', kind: 'price-cross', state: 'active', path: 'tick', waiting: false,
+      overCap: false, frequency: 'once', expiresAt: new Date(tenAm + 30 * 86_400_000).toISOString(), note: 'breakout' }] });
+    expect(await w.call('listAlerts', {}, 'u2')).toEqual({ ok: true, data: [] });
+  });
+
+  it('edits an alert\'s level and keeps what was not changed', async () => {
+    const w = alertsWorld();
+    const { id } = await w.make();
+    expect(await w.call('editAlert', { alertId: id, condition: { level: 24800 } })).toMatchObject({ ok: true, data: { id, title: 'NSE:NIFTY crosses above 24800' } });
+    expect((await w.alerts.list('u1')).items[0]).toMatchObject({ condition: { symbol: 'NSE:NIFTY', direction: 'up', level: 24800 }, note: 'breakout', frequency: 'once' });
+    expect(await w.call('editAlert', { alertId: id, condition: JSON.stringify({ level: -1 }) })).toMatchObject({ ok: false, reason: 'VALIDATION_FAILED' });
+    expect(await w.call('editAlert', { alertId: id })).toMatchObject({ ok: false, reason: 'INVALID_INPUT' });
+  });
+
+  it('keeps a paused alert paused when it is edited', async () => {
+    const w = alertsWorld();
+    const { id } = await w.make();
+    await w.call('pauseAlert', { alertId: id });
+    expect(await w.call('editAlert', { alertId: id, condition: { level: 24800 } })).toMatchObject({ ok: true, data: { id, state: 'paused' } });
+  });
+
+  it('pauses and resumes an alert', async () => {
+    const w = alertsWorld();
+    const { id } = await w.make();
+    expect(await w.call('pauseAlert', { alertId: id })).toMatchObject({ ok: true, data: { id, state: 'paused' } });
+    expect(await w.call('resumeAlert', { alertId: id })).toMatchObject({ ok: true, data: { id, state: 'active' } });
+  });
+
+  it('asks before deleting an alert', async () => {
+    const w = alertsWorld();
+    const { id } = await w.make();
+    const result = await w.call('deleteAlert', { alertId: id });
+    expect(result).toMatchObject({ ok: true, data: { state: 'pending', action: { kind: 'delete-alert', alertId: id, title: 'NSE:NIFTY crosses above 24500' } } });
+    expect((await w.alerts.list('u1')).items).toHaveLength(1);
+  });
+
+  it('deletes an alert once the user approves, ignoring an edited id', async () => {
+    const w = alertsWorld();
+    const first = await w.make();
+    const second = await w.make();
+    await w.call('deleteAlert', { alertId: first.id });
+    await w.cards.apply('u1', '00000000-0000-4000-8000-0000000000cc', { kind: 'delete-alert', alertId: second.id, title: 'x' });
+    expect((await w.alerts.list('u1')).items.map(a => a.id)).toEqual([second.id]);
+  });
+
+  it('refuses to touch another user\'s alert', async () => {
+    const w = alertsWorld();
+    const { id } = await w.make();
+    for (const [name, input] of [['editAlert', { alertId: id, note: 'mine' }], ['pauseAlert', { alertId: id }], ['resumeAlert', { alertId: id }], ['deleteAlert', { alertId: id }]] as const) {
+      expect(await w.call(name, input, 'u2')).toMatchObject({ ok: false, reason: 'NOT_FOUND' });
+    }
+    expect((await w.alerts.list('u1')).items[0]).toMatchObject({ state: 'active', note: 'breakout' });
+  });
+});

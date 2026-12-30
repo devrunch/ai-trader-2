@@ -7,7 +7,7 @@ import { buildDepthTools } from './depth-tools';
 import { buildEventScorecardTools } from './event-tools';
 import { buildFundamentalsTools } from './fundamentals-tools';
 import { buildMarketStatusTools } from './market-status-tools';
-import { buildCalcTool, buildCalendarTools, buildMemoryTools, buildNewsTools, buildPaperTools, buildSkillTools, buildTaskTools, buildWatchlistTools } from './power-tools';
+import { buildAlertTools, buildCalcTool, buildCalendarTools, buildMemoryTools, buildNewsTools, buildPaperTools, buildSkillTools, buildTaskTools, buildWatchlistTools } from './power-tools';
 import { buildReadTools } from './read-tools';
 import { buildResearchTools } from './research-tools';
 import { buildScreenerTools } from './screener-tools';
@@ -19,7 +19,7 @@ const deps = { limiter: { take: () => Promise.resolve(true) }, audit: () => unde
 /** Builders only read their ports when a tool runs, so an empty port is enough to get the definitions. */
 const port: never = new Proxy({}, { get: () => () => undefined }) as never;
 const definitions = [...buildReadTools(port, deps), ...buildIndicatorTools(port, deps), ...buildActionTools(port, deps), ...buildCalcTool(deps), ...buildTradePlanTools(port, deps),
-  ...buildSkillTools(port, deps), ...buildPaperTools(port, deps), ...buildTaskTools(port, port, deps), ...buildNewsTools(port, deps), ...buildWatchlistTools(port, deps), ...buildMemoryTools(port, deps),
+  ...buildSkillTools(port, deps), ...buildPaperTools(port, deps), ...buildTaskTools(port, port, deps), ...buildAlertTools(port, port, deps), ...buildNewsTools(port, deps), ...buildWatchlistTools(port, deps), ...buildMemoryTools(port, deps),
   ...buildCalendarTools(port, deps), ...buildResearchTools(port, deps), ...buildEventScorecardTools(port, deps), ...buildMarketStatusTools(deps), ...buildDepthTools(port, deps),
   ...buildFundamentalsTools(port, deps), ...buildUniverseTools(port, deps), ...buildScreenerTools(port, [], port, deps), ...buildBacktestTools(port, deps), ...buildDeskTools(port, deps),
   ...buildLoadTools(new ToolLoader(), deps)];

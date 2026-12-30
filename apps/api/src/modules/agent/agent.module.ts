@@ -59,7 +59,7 @@ import { TasksController } from './api/tasks.controller';
 import { PromptsController } from './api/prompts.controller';
 import { ActionCards } from './application/action-cards';
 import { AgentTasks } from './application/agent-tasks';
-import { buildCalcTool, buildCalendarTools, buildMemoryTools, buildNewsTools, buildPaperTools, buildSkillTools, buildTaskTools, buildWatchlistTools } from './application/power-tools';
+import { buildCalcTool, buildCalendarTools, buildMemoryTools, buildNewsTools, buildPaperTools, buildSkillTools, buildAlertTools, buildTaskTools, buildWatchlistTools } from './application/power-tools';
 import { AgentMemory } from './application/agent-memory';
 import { AgentProfileService } from './application/agent-profile';
 import { buildProfileTools } from './application/profile-tools';
@@ -166,7 +166,7 @@ function createRunner(config: AppConfig, services: ToolServices, limiter: Window
     calibrate: (stated: number) => services.track.calibrate(stated) };
   const loader = new ToolLoader();
   const all = [...buildReadTools(services, deps), ...buildIndicatorTools(services.indicators, deps), ...buildActionTools(services.cards, deps),
-    ...buildCalcTool(deps), ...buildTradePlanTools(planDeps, deps), ...buildSkillTools(services.prompts, deps), ...buildPaperTools(services.trader, deps, { runs: services.runs, propose: (userId, action) => services.cards.propose(userId, action) }), ...buildTaskTools(services.tasks, services.alerts, deps), ...buildNewsTools(services.news, deps), ...buildWatchlistTools(services.watchlist, deps), ...buildMemoryTools(services.memory, deps), ...buildProfileTools(services.profile, deps), ...buildCalendarTools(services.calendar, deps), ...buildTrackRecordTools(services.track, deps),
+    ...buildCalcTool(deps), ...buildTradePlanTools(planDeps, deps), ...buildSkillTools(services.prompts, deps), ...buildPaperTools(services.trader, deps, { runs: services.runs, propose: (userId, action) => services.cards.propose(userId, action) }), ...buildTaskTools(services.tasks, services.alerts, deps), ...buildAlertTools(services.alerts, (userId, action) => services.cards.propose(userId, action), deps), ...buildNewsTools(services.news, deps), ...buildWatchlistTools(services.watchlist, deps), ...buildMemoryTools(services.memory, deps), ...buildProfileTools(services.profile, deps), ...buildCalendarTools(services.calendar, deps), ...buildTrackRecordTools(services.track, deps),
     ...services.dataTools(deps), ...buildBacktestTools({ runner: services.runner, strategies: services.strategies }, deps,
       (ctx, note) => { services.runs.noteBacktest(ctx.conversationId, note); }),
     ...buildDeskTools({ ...planDeps, run: (userId, request, signal) => services.desk.run(userId, request, signal) }, deps)];
@@ -210,12 +210,13 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
       useFactory: (venues: VenueRouter, journal: TradeJournal) => new AgentTrader(venues.routed(), journal, { now: Date.now, id: randomUUID }) },
     { provide: TradeLog, inject: [VenueRouter, TRADE_JOURNAL], useFactory: (venues: VenueRouter, journal: TradeJournal) => new TradeLog(journal, venues.routed()) },
     { provide: BackgroundRuns, useFactory: () => new BackgroundRuns() },
-    { provide: ActionCards, inject: [DB, IndicatorService, MarketDataService, PineScripts, AgentTrader, AgentProfileService],
-      useFactory: (db: Database, indicators: IndicatorService, market: MarketDataService, scripts: PineScripts, trader: AgentTrader, profile: AgentProfileService) => {
+    { provide: ActionCards, inject: [DB, IndicatorService, MarketDataService, PineScripts, AgentTrader, AgentProfileService, UserAlerts],
+      useFactory: (db: Database, indicators: IndicatorService, market: MarketDataService, scripts: PineScripts, trader: AgentTrader, profile: AgentProfileService, alerts: UserAlerts) => {
         const drawings = new DrawingService(market);
         return new ActionCards(new DrizzleActionStore(db), { indicators: () => indicators.list(), draw: intent => drawings.compute(intent), checkPine: source => checkPine(indicators, source),
           savePine: async (userId, name, source) => (await scripts.create(userId, { name, source })).id,
           signal: (userId, input) => profile.signal(userId, input),
+          deleteAlert: (userId, alertId) => alerts.remove(userId, [alertId]),
           submitOrder: async (userId, a) => {
             const clientOrderId = `agent-card-${randomUUID().slice(0, 8)}`;
             await trader.enter(userId, a, { taskId: null, trigger: 'confirmed proposal', skill: null, rationale: a.rationale, backtest: null, clientOrderId });

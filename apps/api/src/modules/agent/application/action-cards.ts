@@ -40,6 +40,8 @@ export interface CardDeps {
   savePine: (userId: string, name: string, source: string) => Promise<string>;
   /** Risk-checks and places a confirmed proposed order (paper) and journals it; returns its client order id. */
   submitOrder: (userId: string, action: Extract<AgentAction, { kind: 'place-order' }>) => Promise<string>;
+  /** Deletes the user's alert, once they approved it. */
+  deleteAlert: (userId: string, alertId: string) => Promise<void>;
   /** Tells the assistant what the user did with a card (applied or dismissed); once per card and outcome. */
   signal?: (userId: string, input: { eventKey: string; kind: string; topic: string; tools: string[] }) => Promise<void>;
 }
@@ -76,7 +78,7 @@ export class ActionCards {
       if (problem) throw new ValidationError(problem);
     }
     const stored = await this.load(userId, id);
-    const decision = applyCard(stored, this.env.now(), edited?.kind === 'add-pine' || edited?.kind === 'place-order' ? undefined : edited);
+    const decision = applyCard(stored, this.env.now(), edited?.kind === 'add-pine' || edited?.kind === 'place-order' || edited?.kind === 'delete-alert' ? undefined : edited);
     if (!decision.ok) throw new ConflictError(`This card can no longer be applied (${decision.reason.toLowerCase().replace('_', ' ')})`, { reason: decision.reason });
     if (decision.card === stored) return dto(stored);
     const applied = await this.settle(userId, decision.card);
@@ -85,11 +87,15 @@ export class ActionCards {
     return dto(applied);
   }
 
-  /** Work done at the moment of consent: a drawing is recomputed from fresh bars, a Pine script is re-checked and saved to My scripts. */
+  /** Work done at the moment of consent: a drawing is recomputed from fresh bars, a Pine script is re-checked and saved to My scripts, an alert is deleted. */
   private async settle(userId: string, card: ActionCard): Promise<ActionCard> {
     const { action } = card;
     if (action.kind === 'draw') return { ...card, drawing: await this.deps.draw(action.intent) };
     if (action.kind === 'place-order') return { ...card, action: { ...action, clientOrderId: await this.deps.submitOrder(userId, action) } };
+    if (action.kind === 'delete-alert') {
+      await this.deps.deleteAlert(userId, action.alertId);
+      return card;
+    }
     if (action.kind !== 'add-pine') return card;
     // Only the stored name and source count; an edited copy from the client is not trusted with the script.
     const check = await this.deps.checkPine(action.source);
