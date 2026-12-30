@@ -53,7 +53,6 @@ Live on Coolify (Novam server) at https://ai-trader.app.outlfy.com; the EC2 box 
 | Agent | Self-improvement part 4: loss notes become a *proposed* prompt version the owner approves | Needs a draft state in the prompt registry and Admin wording agreed with the owner first |
 | Alerts | FCM push to phones (ALERTS Task 17) | Owner skipped for now (2026-12-30); needs a Firebase project and key |
 | Alerts | Readiness and the periodic tick reload assume one API instance | With two, the instance not running the minute job reports `user-alerts` down; prod runs one |
-| Market data | `RequestSubscription.acquire`: a failed first `leases.add` drops the whole count, including callers that joined while it was pending | Found in LIVE-LEASE (2026-12-30); the per-subscription leak itself is fixed |
 | Alerts | Deferred review minors | Listed in `docs/tasks/ALERTS-1.result.md` |
 | Tests | `chat.spec.tsx` Pine apply test flakes under `check:fast` (API and web tests in parallel) | Passes alone in 79 ms against a 4 s wait (2026-12-30), so slowness alone is unlikely: look for a race after Apply (the `pine-scripts` refetch, the indicator-store add) under full `check:code` load |
 
