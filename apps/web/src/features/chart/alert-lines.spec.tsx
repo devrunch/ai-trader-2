@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { Providers } from '../../app/providers';
 import { fakeSurface, priceAlert } from './alert-test-kit';
 import { ChartAlerts } from './chart-alerts';
@@ -35,11 +36,11 @@ const drag = (handle: HTMLElement) => {
   fireEvent.pointerMove(window, { clientY: 70 });
   fireEvent.pointerUp(window, { clientY: 70 });
 };
-const level = () => screen.getByRole('slider', { name: 'Alert price' }).getAttribute('aria-valuenow');
+const level = () => screen.getByRole('slider', { name: 'alert 1' }).getAttribute('aria-valuenow');
 
 it('moves a price alert when its line is dropped', async () => {
   show();
-  const handle = await screen.findByRole('slider', { name: 'Alert price' });
+  const handle = await screen.findByRole('slider', { name: 'alert 1' });
   expect(screen.getAllByRole('slider')).toHaveLength(1);
   drag(handle);
   await waitFor(() => { expect(sent).toHaveLength(1); });
@@ -53,7 +54,7 @@ it('moves a price alert when its line is dropped', async () => {
 it('restores a dragged line when the save fails', async () => {
   failure = true;
   show();
-  drag(await screen.findByRole('slider', { name: 'Alert price' }));
+  drag(await screen.findByRole('slider', { name: 'alert 1' }));
   await waitFor(() => { expect(sent).toHaveLength(1); });
   expect(level()).toBe('130');
   release();
@@ -65,4 +66,63 @@ it('says when alerts cannot be loaded', async () => {
   server.use(http.get('*/v1/alerts', () => HttpResponse.json({ code: 'INTERNAL', message: 'no', requestId: 'r' }, { status: 500 })));
   show();
   expect(await screen.findByText('Could not load alerts.', {}, { timeout: 5000 })).toBeDefined();
+});
+
+const handleAt = () => screen.findByRole('slider', { name: 'alert 1' });
+const settle = () => new Promise(resolve => setTimeout(resolve, 50));
+
+it('saves nothing for a press that only jitters', async () => {
+  show();
+  const handle = await handleAt();
+  fireEvent.pointerDown(handle, { clientY: 100 });
+  fireEvent.pointerMove(window, { clientY: 98 });
+  fireEvent.pointerUp(window, { clientY: 98 });
+  await settle();
+  expect(sent).toHaveLength(0);
+  expect(level()).toBe('100');
+});
+
+it('sends a second drop only after the first is saved, so the last one wins', async () => {
+  show();
+  drag(await handleAt());
+  await waitFor(() => { expect(sent).toHaveLength(1); });
+  const handle = await handleAt();
+  fireEvent.pointerDown(handle, { clientY: 70 });
+  fireEvent.pointerMove(window, { clientY: 50 });
+  fireEvent.pointerUp(window, { clientY: 50 });
+  await settle();
+  expect(sent).toHaveLength(1);
+  release();
+  await waitFor(() => { expect(sent).toHaveLength(2); });
+  expect(level()).toBe('150');
+  release();
+  await settle();
+  expect(level()).toBe('150');
+});
+
+it('does not re-arm an alert that fired while it was being dragged', async () => {
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><ChartAlerts surface={fakeSurface()} symbol="NSE:A" hoveredTime={undefined} host={{ current: null }} adding={null} onAdd={() => undefined} interval="1" /></QueryClientProvider>);
+  const handle = await handleAt();
+  fireEvent.pointerDown(handle, { clientY: 100 });
+  fireEvent.pointerMove(window, { clientY: 70 });
+  alerts = [priceAlert(1, { state: 'fired' })];
+  await act(() => client.invalidateQueries());
+  fireEvent.pointerUp(window, { clientY: 70 });
+  await settle();
+  expect(sent).toHaveLength(0);
+});
+
+it('offers the price the + button shows, even if the scale moved since', () => {
+  const surface = fakeSurface();
+  const onAdd = vi.fn();
+  const host = document.createElement('div');
+  const canvas = document.body.appendChild(host).appendChild(document.createElement('div'));
+  render(<Providers><ChartAlerts surface={surface} symbol="NSE:A" interval="1" hoveredTime={undefined} host={{ current: canvas }} adding={null} onAdd={onAdd} /></Providers>);
+  fireEvent.pointerMove(canvas, { clientY: 80 });
+  const plus = screen.getByRole('button', { name: 'Add alert at 120.00' });
+  surface.chart.yToPrice = () => 999;
+  fireEvent.click(plus);
+  expect(onAdd).toHaveBeenCalledWith({ kind: 'price-cross', direction: 'either', level: '120.00' });
+  host.remove();
 });

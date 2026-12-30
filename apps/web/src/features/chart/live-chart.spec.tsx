@@ -29,9 +29,13 @@ const candleUpdates: Array<ReturnType<typeof vi.fn>> = [];
 vi.mock('./lwc-chart', () => ({
   createLwcChart: (): ChartLike => {
     const update = vi.fn(); candleUpdates.push(update);
+    // The library throws when a removed chart is used.
+    let removed = false;
+    const alive = <T,>(value: T): T => { if (removed) throw new Error('Value is undefined'); return value; };
     const chart: ChartLike = {
       candles: { setData: vi.fn(), update }, volume: { setData: vi.fn(), update: vi.fn() },
-      onCrosshair: () => () => undefined, onVisibleRange: cb => { scroll = cb; return () => undefined; }, applyColors: vi.fn(), priceToY: () => null, yToPrice: y => 200 - y, priceArea: () => ({ height: 200, scaleWidth: 60 }), setMarkers: vi.fn(), remove: vi.fn(),
+      onCrosshair: () => () => undefined, onVisibleRange: cb => { scroll = cb; return () => undefined; }, applyColors: vi.fn(), priceToY: () => alive(null), yToPrice: y => alive(200 - y),
+      priceArea: () => alive({ height: 200, scaleWidth: 60 }), setMarkers: () => { alive(null); }, remove: () => { removed = true; },
       addIndicatorSeries: () => { const update = vi.fn(); indicatorUpdates.push(update); return { setData: vi.fn(), update, applyStyle: vi.fn(), setLevels: vi.fn(), remove: vi.fn() }; },
     };
     charts.push(chart);
@@ -168,6 +172,8 @@ it('opens the alert form at the right-clicked price', () => {
   expect(screen.getByRole('form', { name: 'New alert' })).toBeDefined();
   expect(screen.getByLabelText<HTMLInputElement>('Level').value).toBe('150.00');
   expect(screen.getByLabelText<HTMLSelectElement>('Condition').value).toBe('price-cross');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('form', { name: 'New alert' })).toBeNull();
 });
 
 it('offers the same from the + button beside the price scale', () => {
@@ -176,4 +182,12 @@ it('offers the same from the + button beside the price scale', () => {
   fireEvent.pointerMove(screen.getByTestId('chart-canvas'), { clientY: 80 });
   fireEvent.click(screen.getByRole('button', { name: 'Add alert at 120.00' }));
   expect(screen.getByLabelText<HTMLInputElement>('Level').value).toBe('120.00');
+});
+
+it('changes symbol on a loaded chart without touching the removed one', () => {
+  const view = render(<Providers><LiveChart symbol="NSE:A" interval="1" /></Providers>);
+  act(() => { subscriptions[0]?.handlers.onReset([bar(0), bar(1)]); });
+  view.rerender(<Providers><LiveChart symbol="NSE:B" interval="1" /></Providers>);
+  act(() => { subscriptions[1]?.handlers.onReset([bar(0), bar(1)]); });
+  expect(screen.getByTestId('chart-canvas')).toBeDefined();
 });

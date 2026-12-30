@@ -7,7 +7,7 @@ export const bar = (minute: number): Bar => ({ time: t0 + minute * 60_000, open:
 /** A surface where one pixel is one unit of price, counted down from 200. */
 export function fakeSurface(bars: Bar[] = [bar(0), bar(1), bar(2)]) {
   const chart = { priceToY: (price: number) => 200 - price, yToPrice: (y: number) => 200 - y, priceArea: () => ({ height: 200, scaleWidth: 60 }), setMarkers: vi.fn() };
-  const adapter = { onBars: (cb: (shown: readonly Bar[]) => void) => { cb(bars); return () => undefined; } };
+  const adapter = { onBars: (cb: (shown: readonly Bar[], replaying: boolean) => void) => { cb(bars, false); return () => undefined; } };
   return { chart, adapter };
 }
 

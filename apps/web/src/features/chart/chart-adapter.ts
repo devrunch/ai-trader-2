@@ -55,7 +55,7 @@ export class ChartAdapter {
   private requestedBefore: number | undefined;
   private needOlder: ((before: number) => void) | undefined;
   private readonly unsubscribe: () => void;
-  private readonly barListeners = new Set<(shown: readonly Bar[]) => void>();
+  private readonly barListeners = new Set<(shown: readonly Bar[], replaying: boolean) => void>();
 
   constructor(private readonly chart: ChartLike, private colors: ChartColors) {
     chart.applyColors(colors);
@@ -83,9 +83,9 @@ export class ChartAdapter {
 
 
   /** Calls back now and whenever the set of bars on screen changes (not on a tick of the same bar); returns an unsubscribe. */
-  onBars(cb: (shown: readonly Bar[]) => void): () => void {
+  onBars(cb: (shown: readonly Bar[], replaying: boolean) => void): () => void {
     this.barListeners.add(cb);
-    cb(this.shown());
+    cb(this.shown(), this.replayAt !== null);
     return () => { this.barListeners.delete(cb); };
   }
 
@@ -131,7 +131,7 @@ export class ChartAdapter {
 
   private shown(): readonly Bar[] { return this.replayAt === null ? this.bars : this.bars.filter(b => b.time <= (this.replayAt ?? 0)); }
 
-  private announceBars(): void { for (const cb of this.barListeners) cb(this.shown()); }
+  private announceBars(): void { for (const cb of this.barListeners) cb(this.shown(), this.replayAt !== null); }
 
   private paintAll(): void {
     const shown = this.shown();

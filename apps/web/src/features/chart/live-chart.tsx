@@ -28,7 +28,9 @@ const INTERVAL_LABEL: Record<string, string> = { '1': '1m', '3': '3m', '5': '5m'
 export function LiveChart({ symbol, interval, overlay }: { symbol: string; interval: Interval; overlay?: (scale: ChartScale) => ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
   // Set once per chart, so the overlays never read a ref while rendering.
-  const [surface, setSurface] = useState<ChartSurface | null>(null);
+  const [made, setSurface] = useState<(ChartSurface & { key: string }) | null>(null);
+  // On a symbol or interval change the old chart is removed before the state clears, so its surface is never handed on.
+  const surface = made?.key === `${symbol}|${interval}` ? made : null;
   const [adding, setAdding] = useState<AlertPrefill | null>(null);
   const adapterRef = useRef<ChartAdapter | null>(null);
   const layerRef = useRef<IndicatorLayer | null>(null);
@@ -68,7 +70,7 @@ export function LiveChart({ symbol, interval, overlay }: { symbol: string; inter
     const chart = createLwcChart(el, exchangeTimeZone(symbol), isSecondInterval(interval));
     const adapter = new ChartAdapter(chart, readChartColors());
     adapterRef.current = adapter;
-    setSurface({ chart, adapter });
+    setSurface({ key: `${symbol}|${interval}`, chart, adapter });
     layerRef.current = new IndicatorLayer(chart, token => readIndicatorColor(token), tone => readChartColors()[tone === 'bull' ? 'up' : 'down']);
     drawingRef.current = new DrawingLayer(chart, token => readIndicatorColor(token));
     const client = liveClient();

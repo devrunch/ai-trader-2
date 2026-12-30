@@ -10,7 +10,7 @@ const HALF = 10;
  */
 export function usePriceMenu(surface: ChartSurface, canvas: RefObject<HTMLElement | null>, format: (price: number) => string) {
   const plus = useRef<HTMLButtonElement>(null);
-  const hoverY = useRef(0);
+  const hoverPrice = useRef<string | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; price: string } | null>(null);
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export function usePriceMenu(surface: ChartSurface, canvas: RefObject<HTMLElemen
       if (!button || event.target === button) return;
       const hit = at(event);
       if (!hit) { hide(); return; }
-      hoverY.current = hit.y;
+      hoverPrice.current = hit.price;
       const label = `Add alert at ${hit.price}`;
       button.hidden = false;
       button.style.top = `${String(hit.y - HALF)}px`;
@@ -61,9 +61,7 @@ export function usePriceMenu(surface: ChartSurface, canvas: RefObject<HTMLElemen
     return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', close); };
   }, [menu]);
 
-  const hovered = (): string | null => {
-    const price = surface.chart.yToPrice(hoverY.current);
-    return price === null ? null : format(price);
-  };
+  /** The price on the + button's label, so a scale that moved since cannot make the click differ. */
+  const hovered = (): string | null => hoverPrice.current;
   return { plus, menu, close: () => { setMenu(null); }, hovered };
 }

@@ -32,7 +32,7 @@ export function AlertHandles({ surface, lines, start, format }: {
     {lines.map(line => <div key={line.id} className="absolute inset-x-0 top-0" style={{ visibility: 'hidden' }}
       ref={el => { if (el) rows.current.set(line.id, el); else rows.current.delete(line.id); }}>
       <div className="border-t border-dashed border-accent" />
-      <span role="slider" tabIndex={0} aria-label="Alert price" aria-valuenow={line.level}
+      <span role="slider" tabIndex={0} aria-label={line.title} aria-valuenow={line.level}
         className="num pointer-events-auto absolute right-0 top-0 -translate-y-1/2 cursor-ns-resize touch-none bg-accent px-1 text-xs text-accent-foreground"
         onPointerDown={event => { start(line.id, line.level, event); }}>{format(line.level)}</span>
     </div>)}

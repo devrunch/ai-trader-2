@@ -21,7 +21,7 @@ export function ChartAlerts({ surface, symbol, interval, hoveredTime, host, addi
   const alerts = useAlerts();
   const fires = useSymbolFires(symbol);
   const { lines, start, error } = useAlertLines(alerts.data?.items ?? NONE, symbol, surface.chart, tick);
-  const fired: UserAlertFire[] = useFireMarkers(surface, fires.data?.items).get(hoveredTime ?? -1) ?? NONE;
+  const fired: UserAlertFire[] = useFireMarkers(surface, fires.data?.items, interval).get(hoveredTime ?? -1) ?? NONE;
   const { plus, menu, close, hovered } = usePriceMenu(surface, host, format);
   const add = (price: string | null) => { close(); if (price !== null) onAdd(alertAtPrice(price)); };
   return <>
