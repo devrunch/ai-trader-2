@@ -13,11 +13,12 @@ interface Subscription {
 type LiveAck = ReturnType<typeof LiveAckSchema.parse>;
 export interface SubscriptionRef { id: string; socketId: string; instrumentId: string; interval: Interval }
 /** Listens to every bar a subscription sends and to its end (unsubscribe, disconnect or resync): live indicators ride on it. */
-export interface BarTap { bar(sub: SubscriptionRef, bar: LiveBar, seq: number): void; ended(subscriptionId: string): void }
+export interface BarTap { bar(sub: SubscriptionRef, bar: LiveBar, seq: number, closed: boolean): void; ended(subscriptionId: string): void }
 const MAX_PENDING = 2000;
 const SECONDS_SNAPSHOT = 500;
 const RATE_WINDOW_MS = 10_000;
 const RATE_MAX = 20;
+const MINUTE_MS = 60_000;
 
 export class LiveSubscriptions {
   private readonly clients = new Map<string, Client>();
@@ -167,12 +168,13 @@ export class LiveSubscriptions {
   /** Second bars have no cross-process sequence: the subscription numbers its own, and a resubscribe always gets a fresh snapshot. */
   private sendSeconds(sub: Subscription, kind: 'forming' | 'closed', bar: LiveBar): void {
     sub.lastSeq += 1;
-    this.emitBar(sub, { instrumentId: sub.instrumentId, seq: sub.lastSeq, kind, bar, at: this.clock() });
+    this.emitBar(sub, { instrumentId: sub.instrumentId, seq: sub.lastSeq, kind, bar, at: this.clock() }, kind === 'closed');
   }
 
   private sendUpdate(sub: Subscription, update: BarUpdate, checkGap: boolean): void {
     if (checkGap && update.seq > sub.lastSeq + 1) { this.resync(sub, 'SEQ_GAP'); return; }
     sub.lastSeq = Math.max(sub.lastSeq, update.seq);
+    const closed = update.kind === 'closed' && this.endsBar(sub, update.bar);
     if (sub.interval !== '1') {
       const bucket = this.data.aggregate([update.bar], sub.interval, sub.instrumentId)[0]?.time;
       if (bucket === undefined) return;
@@ -180,17 +182,26 @@ export class LiveSubscriptions {
       sub.rawBucket.set(update.bar.time, update.bar);
       const bar = this.data.aggregate([...sub.rawBucket.values()].sort((a, b) => a.time - b.time), sub.interval, sub.instrumentId).at(-1);
       if (!bar) return;
-      this.emitBar(sub, { ...update, bar });
+      this.emitBar(sub, { ...update, bar }, closed);
       return;
     }
-    this.emitBar(sub, update);
+    this.emitBar(sub, update, closed);
   }
 
-  private emitBar(sub: Subscription, update: BarUpdate): void {
+  /** Whether a closed minute is the last of its bar: the next minute falls in another bar, or outside the session. */
+  private endsBar(sub: Subscription, minute: LiveBar): boolean {
+    if (sub.interval === '1') return true;
+    const bucketOf = (time: number, interval: Interval) => this.data.aggregate([{ ...minute, time }], interval, sub.instrumentId)[0]?.time;
+    const next = minute.time + MINUTE_MS;
+    // Daily and longer buckets go by date, so the session end is read off the 1-minute grid.
+    return bucketOf(next, '1') === undefined || bucketOf(next, sub.interval) !== bucketOf(minute.time, sub.interval);
+  }
+
+  private emitBar(sub: Subscription, update: BarUpdate, closed: boolean): void {
     if (sub.resyncSent) return;
     const sent = sub.emit('bar', LiveBarSchema.parse({ subscriptionId: sub.id, seq: update.seq, kind: update.kind, bar: update.bar }));
     if (!sent) { this.resync(sub, 'SLOW_CONSUMER'); return; }
-    this.tap?.bar({ id: sub.id, socketId: sub.socketId, instrumentId: sub.instrumentId, interval: sub.interval }, update.bar, update.seq);
+    this.tap?.bar({ id: sub.id, socketId: sub.socketId, instrumentId: sub.instrumentId, interval: sub.interval }, update.bar, update.seq, closed);
   }
 
   private flush(sub: Subscription, seq: number): void {

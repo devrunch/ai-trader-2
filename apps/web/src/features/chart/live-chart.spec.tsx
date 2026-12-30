@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -29,9 +29,13 @@ const candleUpdates: Array<ReturnType<typeof vi.fn>> = [];
 vi.mock('./lwc-chart', () => ({
   createLwcChart: (): ChartLike => {
     const update = vi.fn(); candleUpdates.push(update);
+    // The library throws when a removed chart is used.
+    let removed = false;
+    const alive = <T,>(value: T): T => { if (removed) throw new Error('Value is undefined'); return value; };
     const chart: ChartLike = {
       candles: { setData: vi.fn(), update }, volume: { setData: vi.fn(), update: vi.fn() },
-      onCrosshair: () => () => undefined, onVisibleRange: cb => { scroll = cb; return () => undefined; }, applyColors: vi.fn(), priceToY: () => null, yToPrice: () => null, remove: vi.fn(),
+      onCrosshair: () => () => undefined, onVisibleRange: cb => { scroll = cb; return () => undefined; }, applyColors: vi.fn(), priceToY: () => alive(null), yToPrice: y => alive(200 - y),
+      priceArea: () => alive({ height: 200, scaleWidth: 60 }), setMarkers: () => { alive(null); }, remove: () => { removed = true; },
       addIndicatorSeries: () => { const update = vi.fn(); indicatorUpdates.push(update); return { setData: vi.fn(), update, applyStyle: vi.fn(), setLevels: vi.fn(), remove: vi.fn() }; },
     };
     charts.push(chart);
@@ -56,7 +60,10 @@ const server = setupServer(http.get('/api/v1/bars', async ({ request }) => {
   requested.push(new URL(request.url).search);
   await delay(pageDelay);
   return HttpResponse.json(page([bar(-2), bar(-1)]));
-}), http.get('/api/v1/indicators', () => HttpResponse.json({ indicators: [sma] })),
+}), http.get('*/v1/instruments/:symbol', () => new HttpResponse(null, { status: 404 })),
+http.get('*/v1/alerts', () => HttpResponse.json({ items: [], evaluatorStale: false, tickSymbolsPerUser: 4, counts: { active: 0, paused: 0, fired: 0, expired: 0 } })),
+http.get('*/v1/alerts/fires', () => HttpResponse.json({ items: [], unseen: 0 })),
+http.get('/api/v1/indicators', () => HttpResponse.json({ indicators: [sma] })),
 http.post('/api/v1/indicators/compute', async ({ request }) => {
   computes.push(await request.json());
   return HttpResponse.json({ instrumentId: 'NSE:A', resolvedId: 'NSE:A', interval: '1', ref: 'builtin:sma@1', inputs: {}, times: computeTimes, plots: [{ id: 'ma', values: computeTimes.map(() => 1) }], status: { state: 'ok' } });
@@ -155,4 +162,32 @@ it('watches a Pine item with its source over the socket (P4-12)', async () => {
   act(() => { subscriptions[0]?.handlers.onReset([bar(0), bar(1)]); });
   await vi.waitFor(() => { expect(watches.some(w => w.instanceId !== 'k')).toBe(true); });
   expect(watches.find(w => w.instanceId !== 'k')?.spec).toEqual({ kind: 'pine', source: '//@version=5\nindicator("Band")', inputs: {} });
+});
+
+it('opens the alert form at the right-clicked price', () => {
+  render(<Providers><LiveChart symbol="NSE:A" interval="1" /></Providers>);
+  act(() => { subscriptions[0]?.handlers.onReset([bar(0), bar(1)]); });
+  fireEvent.contextMenu(screen.getByTestId('chart-canvas'), { clientX: 40, clientY: 50 });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Add alert at 150.00' }));
+  expect(screen.getByRole('form', { name: 'New alert' })).toBeDefined();
+  expect(screen.getByLabelText<HTMLInputElement>('Level').value).toBe('150.00');
+  expect(screen.getByLabelText<HTMLSelectElement>('Condition').value).toBe('price-cross');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('form', { name: 'New alert' })).toBeNull();
+});
+
+it('offers the same from the + button beside the price scale', () => {
+  render(<Providers><LiveChart symbol="NSE:A" interval="1" /></Providers>);
+  act(() => { subscriptions[0]?.handlers.onReset([bar(0), bar(1)]); });
+  fireEvent.pointerMove(screen.getByTestId('chart-canvas'), { clientY: 80 });
+  fireEvent.click(screen.getByRole('button', { name: 'Add alert at 120.00' }));
+  expect(screen.getByLabelText<HTMLInputElement>('Level').value).toBe('120.00');
+});
+
+it('changes symbol on a loaded chart without touching the removed one', () => {
+  const view = render(<Providers><LiveChart symbol="NSE:A" interval="1" /></Providers>);
+  act(() => { subscriptions[0]?.handlers.onReset([bar(0), bar(1)]); });
+  view.rerender(<Providers><LiveChart symbol="NSE:B" interval="1" /></Providers>);
+  act(() => { subscriptions[1]?.handlers.onReset([bar(0), bar(1)]); });
+  expect(screen.getByTestId('chart-canvas')).toBeDefined();
 });

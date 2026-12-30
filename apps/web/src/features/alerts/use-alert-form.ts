@@ -2,10 +2,11 @@ import { useState, type SyntheticEvent } from 'react';
 import type { Interval, UserAlert } from '@aitrader/contracts';
 import { useIndicatorCatalog } from '../indicators';
 import { buildAlert, draftOf, EMPTY_DRAFT, type Draft } from './alert-draft';
+import type { AlertPrefill } from './alert-prefill';
 import { useCreateAlert, useUpdateAlert } from './use-alerts';
 
-export function useAlertForm({ symbol, interval, editing, onDone }: { symbol: string; interval: Interval; editing: UserAlert | null; onDone: () => void }) {
-  const [draft, setDraft] = useState<Draft>(() => (editing ? draftOf(editing) : EMPTY_DRAFT));
+export function useAlertForm({ symbol, interval, editing, initial, onDone }: { symbol: string; interval: Interval; editing: UserAlert | null; initial?: AlertPrefill | undefined; onDone: () => void }) {
+  const [draft, setDraft] = useState<Draft>(() => (editing ? draftOf(editing) : { ...EMPTY_DRAFT, ...initial }));
   const indicators = useIndicatorCatalog();
   const catalog = indicators.data ?? [];
   // These kinds cannot be built until the catalogue names the indicator's settings and plots.

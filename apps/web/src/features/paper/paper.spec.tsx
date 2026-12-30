@@ -222,6 +222,16 @@ it('moves a stop loss by dragging its line on the chart, saving the new level on
   await waitFor(() => { expect(protects).toEqual([{ instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1480.05 }]); });
 });
 
+it('saves a nudge of a few pixels on a paper stop line', async () => {
+  server.use(http.get('/api/v1/paper/orders', () => HttpResponse.json({ orders: [exit('stop', 1470)] })));
+  render(<Providers><ChartPositions symbol="NSE:INFY" scale={linear} /></Providers>);
+  const stop = await screen.findByRole('slider', { name: 'Drag to move the stop loss' });
+  fireEvent.pointerDown(stop, { clientY: 530 });
+  window.dispatchEvent(new MouseEvent('pointermove', { clientY: 528 }));
+  window.dispatchEvent(new MouseEvent('pointerup'));
+  await waitFor(() => { expect(protects).toEqual([{ instrumentId: 'NSE:INFY', product: 'MIS', stopLoss: 1472 }]); });
+});
+
 it('opens stop loss and target for the position from its line on the chart', async () => {
   render(<Providers><ChartPositions symbol="NSE:INFY" scale={linear} /></Providers>);
   fireEvent.click(await screen.findByRole('button', { name: 'Stop / target' }));

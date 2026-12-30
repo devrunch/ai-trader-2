@@ -1,4 +1,4 @@
-import type { Bar, IndicatorChartInputs, IndicatorInputValues, IndicatorComputeRequest, IndicatorDefinition, IndicatorResult, IndicatorSpec, Interval } from '@aitrader/contracts';
+import type { Bar, BarsResponse, IndicatorChartInputs, IndicatorInputValues, IndicatorComputeRequest, IndicatorDefinition, IndicatorResult, IndicatorSpec, Interval } from '@aitrader/contracts';
 import { NotFoundError, ValidationError } from '../../../shared/errors';
 import type { MarketDataService } from '../../market-data/application/index';
 import { BUILTINS, findBuiltin, findBuiltinByRef } from '../domain/catalog';
@@ -29,12 +29,13 @@ interface Plan { program: IndicatorProgram; ref: string; /** Bars the program ne
 /** FR-IN-31: the one entry point for indicator values; REST, sockets, agent tools, alerts and backtests all call it. */
 export class IndicatorService {
   constructor(private readonly market: Pick<MarketDataService, 'bars'>, private readonly runtimes: RuntimeResolver,
-    private readonly timezoneOf: (instrumentId: string) => string, private readonly inspector?: ScriptInspector) {}
+    private readonly timezoneOf: (instrumentId: string) => string,
+    private readonly inspector: ScriptInspector | undefined, private readonly formingSince: (page: BarsResponse) => number | null) {}
 
   list(): IndicatorDefinition[] { return BUILTINS.map(b => b.definition); }
 
   /** Throws when the built-in is unknown or an input is out of bounds; nothing is computed. */
-  checkInputs(id: string, inputs: IndicatorChartInputs): void { domain(() => { resolveInputs(findBuiltin(id).definition.inputs, inputs); }); }
+  checkInputs(id: string, inputs: IndicatorChartInputs): void { domain(() => { const builtin = findBuiltin(id); builtin.check?.(resolveInputs(builtin.definition.inputs, inputs)); }); }
 
   get(ref: string): IndicatorDefinition { return domain(() => findBuiltinByRef(ref)).definition; }
 
@@ -71,7 +72,7 @@ export class IndicatorService {
   async open(request: IndicatorComputeRequest): Promise<{ result: IndicatorResult; stream: IndicatorStream }> {
     const chain = resolveChain(request);
     const pines = await this.inspectPines(chain);
-    const { ref, offsets, plots, inputs } = plan(chain, request.interval, pines);
+    const { program, ref, offsets, plots, inputs } = plan(chain, request.interval, pines);
     const warmup = chainWarmup(chain, request.interval, pines);
     const { limit, before } = request.range;
     const page = await this.market.bars(request.symbol, request.interval, before === undefined ? { latest: true } : { before },
@@ -82,12 +83,22 @@ export class IndicatorService {
     const ids = plots ?? Object.keys(rows[0] ?? {});
     const times = page.bars.map(b => b.time);
     const from = Math.max(0, times.length - limit);
+    const drawings = this.drawings(program, page, rows, times[from]);
     const result: IndicatorResult = {
       instrumentId: page.instrumentId, resolvedId: page.resolvedId, interval: request.interval, ref, inputs,
       times: times.slice(from), status: page.status, ...(instance.reason === undefined ? {} : { reason: instance.reason }),
+      ...(drawings && { drawings }),
       plots: ids.map(id => ({ id, values: shiftByOffset(rows.map(row => row[id] ?? null), offsets[id] ?? 0).slice(from) })),
     };
     return { result, stream: new IndicatorStream(instance, ids, offsets, { times, rows }, times.at(-1)) };
+  }
+
+  /** Found on closed bars only, so a forming bar confirms nothing; lines starting before the returned range are left out. */
+  private drawings(program: IndicatorProgram, page: BarsResponse, rows: PlotValues[], start = Infinity): IndicatorResult['drawings'] {
+    if (program.kind !== 'builtin' || !program.builtin.drawings) return undefined;
+    const forming = this.formingSince(page);
+    const closed = forming === null ? page.bars : page.bars.filter(b => b.time < forming);
+    return program.builtin.drawings(closed, id => rows.slice(0, closed.length).map(row => row[id] ?? null), program.inputs).filter(d => d.from.time >= start);
   }
 
   /** The chain's instances, each parent feeding its child; closing the top one closes them all. */
@@ -124,7 +135,11 @@ function plan(node: ChainNode, interval: Interval, pines: Pines): Plan {
       plots: info?.definition.plots.map(p => p.id) ?? null, inputs: info?.inputs ?? spec.inputs };
   }
   const builtin = domain(() => findBuiltin(spec.id, spec.version));
-  const inputs = domain(() => resolveInputs(builtin.definition.inputs, spec.inputs));
+  const inputs = domain(() => {
+    const resolved = resolveInputs(builtin.definition.inputs, spec.inputs);
+    builtin.check?.(resolved);
+    return resolved;
+  });
   const shared = typeof inputs.offset === 'number' ? inputs.offset : 0;
   const own = builtin.plotOffsets?.(inputs) ?? {};
   const plots = builtin.definition.plots.map(p => p.id);

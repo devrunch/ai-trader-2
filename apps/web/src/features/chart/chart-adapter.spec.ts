@@ -12,7 +12,7 @@ function fakeChart() {
     candles: { setData: vi.fn(), update: vi.fn() },
     volume: { setData: vi.fn(), update: vi.fn() },
     onCrosshair: () => () => undefined, onVisibleRange: vi.fn((cb: (from: number | null) => void) => { rangeListener = cb; return vi.fn(); }),
-    applyColors: vi.fn(), priceToY: () => null, yToPrice: () => null,
+    applyColors: vi.fn(), priceToY: () => null, yToPrice: () => null, priceArea: () => ({ height: 0, scaleWidth: 0 }), setMarkers: vi.fn(),
     addIndicatorSeries: vi.fn(() => ({ setData: vi.fn(), update: vi.fn(), applyStyle: vi.fn(), setLevels: vi.fn(), remove: vi.fn() })),
     remove: vi.fn(),
   } satisfies ChartLike;

@@ -48,6 +48,13 @@ export const IndicatorListResponseSchema = z.strictObject({ indicators: z.array(
 /** Every built-in also exists as Pine; users can read and fork it (FR-IN-31). */
 export const IndicatorDetailResponseSchema = z.strictObject({ definition: IndicatorDefinitionSchema, pine: z.string() });
 
+/** A line the server found on the bars; `pane` is the price pane or the indicator's own. */
+export const IndicatorDrawingSchema = z.strictObject({
+  from: z.strictObject({ time: z.number().int(), value: z.number() }), to: z.strictObject({ time: z.number().int(), value: z.number() }),
+  pane: z.enum(['price', 'self']), tone: z.enum(['bull', 'bear']), label: z.string().max(40),
+});
+export type IndicatorDrawing = z.infer<typeof IndicatorDrawingSchema>;
+
 const instanceId = z.string().min(1).max(100);
 
 /** A `source` input fed by another indicator's plot on the same chart (FR-IN-13); a price source stays a plain string. */
@@ -94,6 +101,8 @@ export type IndicatorPlotSeries = z.infer<typeof IndicatorPlotSeriesSchema>;
 export const IndicatorResultSchema = z.strictObject({
   instrumentId: z.string(), resolvedId: z.string(), interval: z.enum(INTERVALS), ref: z.string(), inputs: IndicatorChartInputsSchema,
   times: z.array(z.number().int()), plots: z.array(IndicatorPlotSeriesSchema), status: DataStatusSchema,
+  /** Present only for indicators that draw: every line found over this result's range. */
+  drawings: z.array(IndicatorDrawingSchema).optional(),
   /** Why some values are `na` beyond warm-up, for example no data for a `request.security` symbol (E27). */
   reason: z.string().max(300).optional(),
 }).refine(result => result.plots.every(plot => plot.values.length === result.times.length), { message: 'One value per bar time', path: ['plots'] });
@@ -101,6 +110,8 @@ export type IndicatorResult = z.infer<typeof IndicatorResultSchema>;
 
 export const IndicatorUpdateSchema = z.strictObject({
   instanceId: z.string().min(1).max(100), barTime: z.number().int(), values: z.record(z.string(), z.number().nullable()), seq: z.number().int().nonnegative(),
+  /** Sent after a bar closes: the full set over the same range as the first load. Replace the held lines, never append; `[]` clears them, absent keeps them. */
+  drawings: z.array(IndicatorDrawingSchema).optional(),
 });
 export type IndicatorUpdate = z.infer<typeof IndicatorUpdateSchema>;
 

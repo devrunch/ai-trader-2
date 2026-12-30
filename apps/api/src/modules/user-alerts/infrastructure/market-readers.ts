@@ -1,11 +1,9 @@
 import type { Bar, BarsResponse, Interval } from '@aitrader/contracts';
 import { withTimeout } from '@aitrader/resilience';
-import { TZDate } from '@date-fns/tz';
-import { startOfISOWeek, startOfMonth } from 'date-fns';
 import { NotFoundError } from '../../../shared/errors';
 import type { EconomicCalendar } from '../../calendar/application/index';
 import type { IndicatorService } from '../../indicators/application/index';
-import { exchangeTimezone, isMarketOpen, sessionAt, type AggregateLiveBars, type MarketDataService, type MinuteBars } from '../../market-data/application/index';
+import { exchangeTimezone, formingSince, isMarketOpen, type AggregateLiveBars, type MarketDataService, type MinuteBars } from '../../market-data/application/index';
 import type { NewsService } from '../../news/application/index';
 import type { Readers } from '../application/readers';
 
@@ -31,19 +29,6 @@ const bounded = <T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> => 
 function barTime(s: MarketSources, symbol: string, interval: Interval, at: number): number | null {
   const probe = { time: at, open: 0, high: 0, low: 0, close: 0, volume: null };
   return s.aggregate.execute([probe], interval, symbol)[0]?.time ?? null;
-}
-
-/**
- * Weekly and monthly bars stay open through nights, weekends and holidays, so their period comes from the date alone, as the store's grid dates it.
- * Shorter bars end with the session. Second bars are read as they are.
- */
-function formingSince(s: MarketSources, symbol: string, interval: Interval, now: number): number | null {
-  if (interval.endsWith('S')) return null;
-  if (interval === '1W' || interval === '1M') {
-    const local = new TZDate(now, exchangeTimezone(symbol));
-    return (interval === '1W' ? startOfISOWeek(local) : startOfMonth(local)).getTime();
-  }
-  return sessionAt(symbol, now) ? barTime(s, symbol, interval, now) : null;
 }
 
 async function quoteSince(s: MarketSources, symbol: string, from: number, signal: AbortSignal): Promise<number | null> {
@@ -76,9 +61,7 @@ function barsReader(s: MarketSources): Readers['bars'] {
       const page = await bounded(() => s.market.bars(symbol, interval, { latest: true }, limit + 1), signal);
       // Old bars from a failing feed must wait, not fire.
       if (page.bars.length === 0 || (page.status?.state === 'stale' && page.status.reason !== 'MARKET_CLOSED')) return null;
-      // A delayed feed's newest bar is still filling until the data passes it.
-      const dataNow = s.clock() - (page.status?.state === 'delayed' ? page.status.delayMs : 0);
-      const current = formingSince(s, page.resolvedId, interval, dataNow);
+      const current = formingSince(s.aggregate, { resolvedId: page.resolvedId, interval, status: page.status }, s.clock());
       if (current === null) return { bars: page.bars.slice(-limit), forming: null };
       const stored = page.bars.find(b => b.time === current);
       const forming = await formingBar(s, page.resolvedId, interval, current, stored, signal);

@@ -12,6 +12,13 @@ const fire = {
 describe('DrizzleFireStore', () => {
   afterEach(() => { vi.useRealTimers(); });
 
+  it('lists one symbol\'s fires when asked', async () => {
+    const query = vi.fn<(config: unknown, values: unknown[]) => Promise<{ rows: unknown[] }>>(() => Promise.resolve({ rows: [] }));
+    const store = new DrizzleFireStore(drizzle(Object.assign(new Pool(), { query }), { schema }));
+    await store.list(fire.userId, { symbol: 'NSE:A', limit: 200 });
+    expect(query.mock.calls[0]?.[1]).toEqual([fire.userId, 'NSE:A', 200]);
+  });
+
   it('waits for the fire insert to settle past the statement timeout', async () => {
     vi.useFakeTimers();
     // The longest a live query can take: the whole pool wait, then the whole statement timeout.

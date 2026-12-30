@@ -4,7 +4,7 @@ import { DB, type Database } from '../../shared/database';
 import { IpRateLimitGuard } from '../../shared/http';
 import { AuthModule } from '../auth/auth.module';
 import { MarketDataModule } from '../market-data/market-data.module';
-import { MarketDataService, exchangeTimezone } from '../market-data/application/index';
+import { AggregateLiveBars, MarketDataService, exchangeTimezone, formingSince } from '../market-data/application/index';
 import { IndicatorPresets, IndicatorService, IndicatorTemplates, RuntimeResolver } from './application';
 import { IndicatorLibraryController } from './api/indicator-library.controller';
 import { IndicatorsController } from './api/indicators.controller';
@@ -26,8 +26,9 @@ const PINE_POOL = { workerFile: join(__dirname, 'infrastructure', 'pine', 'pine-
     { provide: PinePool, useFactory: () => new PinePool(PINE_POOL) },
     { provide: PineRuntime, inject: [PinePool, MarketDataService], useFactory: (pool: PinePool, market: MarketDataService) => new PineRuntime(pool, new MarketCandleSource(market)) },
     { provide: RuntimeResolver, inject: [PineRuntime], useFactory: (pine: PineRuntime) => new RuntimeResolver([new NativeRuntime(), pine]) },
-    { provide: IndicatorService, inject: [MarketDataService, RuntimeResolver, PineRuntime],
-      useFactory: (market: MarketDataService, runtimes: RuntimeResolver, pine: PineRuntime) => new IndicatorService(market, runtimes, exchangeTimezone, pine) },
+    { provide: IndicatorService, inject: [MarketDataService, RuntimeResolver, PineRuntime, AggregateLiveBars],
+      useFactory: (market: MarketDataService, runtimes: RuntimeResolver, pine: PineRuntime, aggregate: AggregateLiveBars) =>
+        new IndicatorService(market, runtimes, exchangeTimezone, pine, page => formingSince(aggregate, page, Date.now())) },
     { provide: IndicatorPresets, inject: [DB, IndicatorService],
       useFactory: (db: Database, indicators: IndicatorService) => new IndicatorPresets(new DrizzlePresetStore(db), (id, inputs) => { indicators.checkInputs(id, inputs); }) },
     { provide: IndicatorTemplates, inject: [DB, IndicatorService],

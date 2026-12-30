@@ -59,6 +59,7 @@ const cases: [id: string, inputs: Record<string, unknown>, options?: Options][] 
   ['alma', {}], ['alma', { length: 20, almaOffset: 0.5, sigma: 3, source: 'hl2' }],
   ['smma', {}], ['smma', { length: 30, source: 'hlc3' }],
   ['mcginley', {}], ['mcginley', { length: 5, source: 'hl2' }],
+  ['macddiv', {}],
   ['volosc', {}], ['volosc', { shortLength: 3, longLength: 20 }],
 ];
 

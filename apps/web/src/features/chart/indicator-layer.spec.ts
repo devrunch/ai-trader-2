@@ -27,7 +27,7 @@ function fakeChart() {
 describe('IndicatorLayer', () => {
   it('paints overlays on the price pane and others on their own panes, with gaps where Pine has na', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => `css(${token})`);
+    const layer = new IndicatorLayer(chart, token => `css(${token})`, tone => tone);
     layer.set([
       { key: 'a', definition: definition('sma', true, ['ma']), result: result({ ma: [null, 5] }) },
       { key: 'b', definition: definition('rsi', false, ['rsi'], [70, 30]), result: result({ rsi: [40, 60] }) },
@@ -41,7 +41,7 @@ describe('IndicatorLayer', () => {
   // FR-IN-13: as TradingView does, a child of an indicator on its own pane draws on that pane.
   it('paints a child of a pane indicator on the parent\'s pane, wherever it sits in the list', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     layer.set([
       { key: 'child', parentKey: 'rsi', definition: definition('sma', true, ['ma']), result: result({ ma: [1, 2] }) },
       { key: 'rsi', definition: definition('rsi', false, ['rsi']), result: result({ rsi: [40, 60] }) },
@@ -54,7 +54,7 @@ describe('IndicatorLayer', () => {
 
   it('repaints only an indicator whose result changed', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     const a = { key: 'a', definition: definition('sma', true, ['ma']), result: result({ ma: [1, 2] }) };
     layer.set([a]);
     layer.set([a]);
@@ -67,7 +67,7 @@ describe('IndicatorLayer', () => {
   // FR-IN-10: a style change repaints in place, never recreates the series or touches the data.
   it('restyles existing series in place: colour token, custom colour, width, line style, precision, visibility', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => `css(${token})`);
+    const layer = new IndicatorLayer(chart, token => `css(${token})`, tone => tone);
     const def = definition('rsi', false, ['rsi'], [70]);
     const base = { key: 'a', definition: def, result: result({ rsi: [1, 2] }) };
     layer.set([base]);
@@ -87,7 +87,7 @@ describe('IndicatorLayer', () => {
 
   it('leaves a series alone when its style did not change', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     const def = definition('rsi', false, ['rsi']);
     const base = { key: 'a', definition: def, result: result({ rsi: [1, 2] }) };
     layer.set([{ ...base, style: defaultStyle(def) }]);
@@ -99,7 +99,7 @@ describe('IndicatorLayer', () => {
   // FR-IN-11: hidden on this interval hides plots and level lines without dropping the series.
   it('hides every plot and level of an indicator hidden on this interval, and shows them again', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     const base = { key: 'a', definition: definition('rsi', false, ['rsi'], [70]), result: result({ rsi: [1, 2] }) };
     layer.set([base]);
     layer.set([{ ...base, hidden: true }]);
@@ -114,7 +114,7 @@ describe('IndicatorLayer', () => {
   // FR-IN-10: "Pane: parent / own pane / price pane" for a chained child.
   it('puts a chained child on its own pane or the price pane when asked, and back on the parent\'s pane by default', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     const rsi = { key: 'rsi', definition: definition('rsi', false, ['rsi']), result: result({ rsi: [1, 2] }) };
     const child = { key: 'c', parentKey: 'rsi', definition: definition('sma', true, ['ma']), result: result({ ma: [1, 2] }) };
     const withPane = (pane: 'parent' | 'own' | 'price') => ({ ...child, style: { ...defaultStyle(child.definition), pane } });
@@ -130,7 +130,7 @@ describe('IndicatorLayer', () => {
 
   it('removes the series of removed indicators and renumbers panes', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     const rsi = { key: 'b', definition: definition('rsi', false, ['rsi']), result: result({ rsi: [1, 2] }) };
     layer.set([{ key: 'a', definition: definition('stoch', false, ['k']), result: result({ k: [1, 2] }) }, rsi]);
     layer.set([rsi]);
@@ -147,7 +147,7 @@ describe('IndicatorLayer gaps', () => {
   const paint = (values: (number | null)[], kind: 'line' | 'histogram' = 'line') => {
     const at = times.slice(0, values.length);
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     const def = definition('supertrend', true, ['up']);
     const plots = def.plots.map(plot => ({ ...plot, kind }));
     layer.set([{ key: 'a', definition: { ...def, plots }, result: { ...result({ up: values }), times: at } }]);
@@ -193,7 +193,7 @@ describe('IndicatorLayer gaps', () => {
 
   it('bar replay clips every plot at the replay time and ignores later live points until cleared', () => {
     const { chart, created } = fakeChart();
-    const layer = new IndicatorLayer(chart, token => token);
+    const layer = new IndicatorLayer(chart, token => token, tone => tone);
     layer.set([{ key: 'k', definition: definition('sma', true, ['sma']), result: result({ sma: [1, 2] }) }]);
     const series = created[0]?.series;
     layer.clip(60_000);
@@ -205,3 +205,45 @@ describe('IndicatorLayer gaps', () => {
   });
 });
 
+
+// FR-IN-5: lines the server found, on the price pane and the indicator's own.
+describe('IndicatorLayer drawings', () => {
+  const line = (pane: 'price' | 'self', tone: 'bull' | 'bear', label: string) => ({ from: { time: 60_000, value: 1 }, to: { time: 120_000, value: 2 }, pane, tone, label });
+  const base = { key: 'a', definition: definition('macddiv', false, ['macd']), result: { ...result({ macd: [1, 2] }), drawings: [line('price', 'bull', 'Bull'), line('self', 'bear', 'H Bear')] } };
+  const layerOn = () => { const fake = fakeChart(); return { ...fake, layer: new IndicatorLayer(fake.chart, token => token, tone => `tone-${tone}`) }; };
+
+  it('draws divergence segments in both panes', () => {
+    const { layer, created } = layerOn();
+    layer.set([base]);
+    const lines = created.slice(1);
+    expect(lines.map(c => [c.options.pane, c.options.color, c.options.label])).toEqual([
+      [0, 'tone-bull', { time: 120, text: 'Bull', below: true }], [2, 'tone-bear', { time: 120, text: 'H Bear', below: false }]]);
+    expect(lines[0]?.series.setData).toHaveBeenCalledWith([{ time: 60, value: 1 }, { time: 120, value: 2 }]);
+  });
+
+  it('replaces the lines with a live update\'s set, keeps them without one, and keeps them across a theme change', () => {
+    const { layer, created } = layerOn();
+    layer.set([base]);
+    layer.update('a', { barTime: 120_000, values: { macd: 2 } });
+    expect(created[1]?.series.remove).not.toHaveBeenCalled();
+    layer.update('a', { barTime: 120_000, values: { macd: 2 }, drawings: [line('price', 'bear', 'Bear')] });
+    expect(created[1]?.series.remove).toHaveBeenCalled();
+    expect(created[2]?.series.remove).toHaveBeenCalled();
+    expect(created).toHaveLength(4);
+    layer.recolor();
+    expect(created.slice(4).map(c => c.options.label?.text)).toEqual([undefined, 'Bear']);
+  });
+
+  it('hides lines that end after the replay time, and all of them on a hidden interval', () => {
+    const { layer, created } = layerOn();
+    layer.set([base]);
+    layer.clip(60_000);
+    expect(created[1]?.series.remove).toHaveBeenCalled();
+    expect(created).toHaveLength(3);
+    layer.clip(null);
+    expect(created).toHaveLength(5);
+    layer.set([{ ...base, hidden: true }]);
+    expect(created[4]?.series.remove).toHaveBeenCalled();
+    expect(created).toHaveLength(5);
+  });
+});

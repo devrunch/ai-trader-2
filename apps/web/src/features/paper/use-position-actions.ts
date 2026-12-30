@@ -1,17 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  PaperOrderResponseSchema, PaperOrdersResponseSchema, ResolvedInstrumentResponseSchema,
+  PaperOrderResponseSchema, PaperOrdersResponseSchema,
   type PaperOrder, type PaperPosition, type PaperProtectRequest,
 } from '@aitrader/contracts';
 import { apiFetch } from '../../shared/api/http';
 
 const newClientId = (): string => `web-${crypto.randomUUID()}`;
-
-/** The instrument behind a symbol (a continuous future resolves to its front-month contract): lot size, type and the id positions are held under. */
-export function useInstrumentInfo(symbol: string) {
-  return useQuery({ queryKey: ['instrument', symbol], staleTime: 60 * 60_000, retry: 1,
-    queryFn: ({ signal }) => apiFetch(`v1/instruments/${encodeURIComponent(symbol)}`, { schema: ResolvedInstrumentResponseSchema, signal }) });
-}
 
 /** Closes all or part of a position at market: an opposite order for the quantity. */
 export function useClosePosition() {

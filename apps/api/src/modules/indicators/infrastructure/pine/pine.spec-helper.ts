@@ -52,6 +52,6 @@ export async function pineHarness(history: Bar[], other: Record<string, Bar[]> =
   const { runtime, pool } = await testRuntime(candles, options);
   const market = { bars: (symbol: string, interval: BarsResponse['interval'], _cursor: unknown, limit: number): Promise<BarsResponse> =>
     Promise.resolve({ instrumentId: symbol, resolvedId: 'NSE:TEST', interval, bars: history.slice(-limit), nextBefore: null, status: { state: 'ok' } }) };
-  const service = new IndicatorService(market, new RuntimeResolver([new NativeRuntime(), runtime]), () => 'Asia/Kolkata', runtime);
+  const service = new IndicatorService(market, new RuntimeResolver([new NativeRuntime(), runtime]), () => 'Asia/Kolkata', runtime, () => null);
   return { service, runtime, pool, candles, history };
 }

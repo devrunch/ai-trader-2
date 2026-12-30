@@ -32,7 +32,7 @@ export interface FireStore {
   /** False when (alertId, fireKey) already exists. */
   insert(fire: NewFire): Promise<boolean>;
   /** Newest first. */
-  list(userId: string, opts: { alertId?: string; limit: number }): Promise<UserAlertFire[]>;
+  list(userId: string, opts: { alertId?: string; symbol?: string; limit: number }): Promise<UserAlertFire[]>;
   unseen(userId: string): Promise<number>;
   markSeen(userId: string): Promise<void>;
 }

@@ -87,7 +87,9 @@ describe('user alerts API', () => {
   it('reads the fire log with a capped limit', async () => {
     await signedIn(http().get('/api/v1/alerts/fires')).expect(200);
     await signedIn(http().get(`/api/v1/alerts/fires?alertId=${id}&limit=200`)).expect(200);
+    await signedIn(http().get('/api/v1/alerts/fires?symbol=NSE%3AA&limit=200')).expect(200);
+    await signedIn(http().get('/api/v1/alerts/fires?symbol=nope')).expect(400);
     await signedIn(http().get('/api/v1/alerts/fires?limit=201')).expect(400);
-    expect(alerts.fires.mock.calls).toEqual([[userId, { limit: 50 }], [userId, { alertId: id, limit: 200 }]]);
+    expect(alerts.fires.mock.calls).toEqual([[userId, { limit: 50 }], [userId, { alertId: id, limit: 200 }], [userId, { symbol: 'NSE:A', limit: 200 }]]);
   });
 });

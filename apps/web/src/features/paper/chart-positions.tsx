@@ -7,8 +7,9 @@ import { chartLines, type ChartLine } from './chart-lines';
 import { formatMoney } from './paper-format';
 import { CloseButton, ProtectDialog } from './position-actions';
 import { useCancelPaperOrder, useOpenPaperOrders, usePaperPositions } from './use-paper';
-import { useInstrumentInfo, useProtectPosition } from './use-position-actions';
-import { useLineDrag } from './use-line-drag';
+import { useInstrumentInfo } from '../../shared/api/use-instrument';
+import { useProtectPosition } from './use-position-actions';
+import { useLineDrag } from '../../shared/ui/use-line-drag';
 
 const BORDER: Record<ChartLine['tone'], string> = { up: 'border-up', down: 'border-down', accent: 'border-accent' };
 const TEXT: Record<ChartLine['tone'], string> = { up: 'text-up', down: 'text-down', accent: 'text-accent' };

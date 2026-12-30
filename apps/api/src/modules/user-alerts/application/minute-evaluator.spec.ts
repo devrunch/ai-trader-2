@@ -123,7 +123,7 @@ describe('MinuteEvaluator indicator alerts', () => {
 
   it('fires a divergence alert from computed MACD values', async () => {
     const condition: AlertCondition = { kind: 'macd-divergence', symbol: 'NSE:A', interval: '15', kinds: ['regular-bullish'],
-      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA' }, oscillator: 'macd', pivotLeft: 1, pivotRight: 1, minBars: 1, maxBars: 20 };
+      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA', source: 'close' }, oscillator: 'macd', pivotLeft: 1, pivotRight: 1, minBars: 1, maxBars: 20 };
     const h = setup([alert('a', condition, { eval: { divergences: [] } })]);
     // Lows fall from 90 to 85 while the MACD low rises from -5 to -3.
     const lows = [100, 90, 100, 100, 85, 100, 100];
@@ -136,7 +136,7 @@ describe('MinuteEvaluator indicator alerts', () => {
 
   it('arms a divergence alert when nothing is found yet', async () => {
     const h = setup([alert('a', { kind: 'macd-divergence', symbol: 'NSE:A', interval: '15', kinds: ['regular-bullish'],
-      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA' }, oscillator: 'histogram', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60 })]);
+      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA', source: 'close' }, oscillator: 'histogram', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60 })]);
     h.readers.series.onBars.mockResolvedValue(series([1, 2], 'histogram'));
     await h.run();
     expect(h.last('a')?.eval.divergences).toEqual([]);

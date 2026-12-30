@@ -8,7 +8,7 @@ describe('built-in catalog (FR-IN-7 wave 1, FR-IN-31)', () => {
     expect(BUILTINS.map(b => b.definition.id)).toEqual(['sma', 'ema', 'wma', 'rsi', 'macd', 'bb', 'atr', 'stoch', 'vwap', 'supertrend',
       'dmi', 'adx', 'psar', 'ichimoku', 'donchian', 'kc', 'cci', 'mfi', 'obv', 'wpr', 'roc', 'mom', 'hma', 'vwma', 'dema', 'tema', 'aroon', 'cmf', 'pivots',
       'stochrsi', 'tsi', 'uo', 'cmo', 'ao', 'dpo', 'ppo', 'coppock', 'kst', 'bop', 'chaikinosc', 'ad', 'pvt', 'eom', 'efi',
-      'hv', 'bbpercentb', 'bbw', 'envelope', 'lsma', 'alma', 'smma', 'mcginley', 'volosc']);
+      'hv', 'bbpercentb', 'bbw', 'envelope', 'lsma', 'alma', 'smma', 'mcginley', 'volosc', 'macddiv']);
     expect(BUILTINS.every(b => b.definition.ref === `builtin:${b.definition.id}@1`)).toBe(true);
   });
 

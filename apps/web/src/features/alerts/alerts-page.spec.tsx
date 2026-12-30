@@ -46,7 +46,7 @@ it('creates a MACD divergence alert from the form', async () => {
   await waitFor(() => { expect(posted.filter(p => p.path.endsWith('/v1/alerts'))).toHaveLength(1); });
   expect(posted.find(p => p.path.endsWith('/v1/alerts'))?.body).toEqual({
     condition: { kind: 'macd-divergence', symbol: 'NSE:NIFTY', interval: '15', kinds: ['regular-bullish'],
-      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA' },
+      macd: { fastLength: 12, slowLength: 26, signalLength: 9, oscillatorMaType: 'EMA', signalMaType: 'EMA', source: 'close' },
       oscillator: 'macd', pivotLeft: 5, pivotRight: 5, minBars: 5, maxBars: 60 },
     frequency: 'once', expiry: '30d', channels: { sound: true, email: false },
   });

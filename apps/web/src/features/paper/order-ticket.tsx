@@ -5,7 +5,7 @@ import { describeOrder, formatMoney } from './paper-format';
 import { useTradingMode } from './state/trading-mode';
 import { defaultProduct, ORDER_TYPES, productsFor } from './ticket-rules';
 import { useOrderTicket, type TicketValues } from './use-paper';
-import { useInstrumentInfo } from './use-position-actions';
+import { useInstrumentInfo } from '../../shared/api/use-instrument';
 import { useTicketLevels } from './use-ticket-levels';
 
 const field = 'rounded-md border bg-background px-2 py-1 text-sm';

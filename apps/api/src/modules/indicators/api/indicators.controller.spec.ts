@@ -32,7 +32,7 @@ const closes = Array.from({ length: 40 }, (_, i) => ({ time: i * 60_000, open: 1
 beforeEach(async () => {
   bars.mockReset().mockImplementation((symbol, interval, _cursor, limit) =>
     Promise.resolve({ instrumentId: symbol, resolvedId: symbol, interval, bars: closes.slice(-limit), nextBefore: null, status: { state: 'ok' } }));
-  const service = new IndicatorService({ bars }, new RuntimeResolver([closeRuntime]), () => 'UTC', inspector);
+  const service = new IndicatorService({ bars }, new RuntimeResolver([closeRuntime]), () => 'UTC', inspector, () => null);
   const module = await Test.createTestingModule({ controllers: [IndicatorsController], providers: [
     { provide: INDICATORS_RATE_LIMIT, useValue: new IpRateLimitGuard(30, 10, () => 0) }, GlobalExceptionFilter,
     { provide: PinoLogger, useValue: new PinoLogger({ pinoHttp: { level: 'silent' } }) },
