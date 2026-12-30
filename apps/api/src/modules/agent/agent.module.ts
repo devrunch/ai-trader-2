@@ -228,7 +228,8 @@ async function ensureTaskThread(db: Database, userId: string): Promise<string> {
       useFactory: (db: Database, quote: GetQuote, indicators: IndicatorService, news: NewsService, calendar: EconomicCalendar, scans: ScanService, minutes: MinuteBars, universes: Universes,
         scorecards: EventScorecards, portfolio: ReadPortfolio, prefs: AssistantPrefsService) =>
         new AgentTasks(new DrizzleTaskStore(db), new MarketConditionReader(quote, indicators), new FeedWatchReader(news, calendar, quote, (spec, userId) => scans.scan(userId, spec), {
-          moves: (symbols, minutesBack, now) => minutes.changePct(symbols, minutesBack, now),
+          // From the newest bar: delayed feeds (US, 15 min) would otherwise compare the wrong window.
+          moves: (symbols, minutesBack, now) => minutes.changePct(symbols, minutesBack, now, { fromNewest: true }),
           members: async (universe, userId) => (await universes.members(universe, userId)).map(m => m.symbol),
           scorecard: event => scorecards.get({ title: event.title, country: event.country, limit: 12 }),
           positions: async (userId, symbols) => (await portfolio.positions(userId)).filter(p => p.quantity !== 0 && symbols.includes(p.instrumentId))

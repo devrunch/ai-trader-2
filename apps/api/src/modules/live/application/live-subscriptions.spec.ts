@@ -110,6 +110,86 @@ describe('LiveSubscriptions (FR-LS-1, FR-LS-2, E10, E11, E16, E24, NFR-RB-1)', (
     expect(h.events.filter(event => event.event === 'resync')).toHaveLength(3);
   });
 
+  it('releases one lease per subscription when two share an instrument', async () => {
+    const h = harness();
+    const first = await h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '1' });
+    const second = await h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '1' });
+    if (!first.ok || !second.ok) throw new Error('subscribe failed');
+    await h.service.unsubscribe('socket-1', { subscriptionId: first.subscriptionId });
+    expect(h.release).toHaveBeenCalledTimes(1);
+    await h.service.unsubscribe('socket-1', { subscriptionId: second.subscriptionId });
+    expect(h.release).toHaveBeenCalledTimes(2);
+  });
+
+  it('releases every lease of a socket on disconnect', async () => {
+    const h = harness();
+    await h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '1' });
+    await h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '1' });
+    await h.service.disconnect('socket-1');
+    expect(h.release).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not release a lease it never took when acquire fails', async () => {
+    const h = harness();
+    h.data.acquire = () => Promise.reject(new Error('redis down'));
+    await expect(h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '1' })).rejects.toThrow('redis down');
+    expect(h.release).not.toHaveBeenCalled();
+  });
+
+  it('releases the lease when the socket disconnects while acquire is pending', async () => {
+    const h = harness();
+    let acquired: () => void = () => undefined;
+    h.data.acquire = () => new Promise<void>(resolve => { acquired = resolve; });
+    const subscribing = h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '1' });
+    await vi.waitFor(() => { expect(h.listeners.size).toBe(1); });
+    await h.service.disconnect('socket-1');
+    acquired();
+    await subscribing;
+    expect(h.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases a seconds lease only when it was taken', async () => {
+    const h = harness();
+    h.acquireSeconds.mockRejectedValue(new Error('redis down'));
+    await expect(h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '5S' })).rejects.toThrow('redis down');
+    expect(h.releaseSeconds).not.toHaveBeenCalled();
+    expect(h.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not take a seconds lease for a subscription removed while acquiring', async () => {
+    const h = harness();
+    let acquired: () => void = () => undefined;
+    h.data.acquire = () => new Promise<void>(resolve => { acquired = resolve; });
+    const read = vi.spyOn(h.data, 'read');
+    const subscribing = h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '5S' });
+    await vi.waitFor(() => { expect(h.listeners.size).toBe(1); });
+    await h.service.disconnect('socket-1');
+    acquired();
+    expect(await subscribing).toMatchObject({ ok: false, code: 'INVALID' });
+    expect(h.acquireSeconds).not.toHaveBeenCalled();
+    expect(h.releaseSeconds).not.toHaveBeenCalled();
+    expect(h.release).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(h.events).toEqual([]);
+  });
+
+  it('returns a seconds lease acquired after its subscription was removed', async () => {
+    const h = harness();
+    let acquired: () => void = () => undefined;
+    h.acquireSeconds.mockImplementation(() => new Promise<void>(resolve => { acquired = resolve; }));
+    const read = vi.spyOn(h.data, 'read');
+    const subscribing = h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '5S' });
+    await vi.waitFor(() => { expect(h.acquireSeconds).toHaveBeenCalled(); });
+    await h.service.disconnect('socket-1');
+    expect(h.releaseSeconds).not.toHaveBeenCalled();
+    acquired();
+    expect(await subscribing).toMatchObject({ ok: false, code: 'INVALID' });
+    expect(h.releaseSeconds).toHaveBeenCalledTimes(1);
+    expect(h.release).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+    expect(h.events).toEqual([]);
+  });
+
   it('upstream subscriber reconnect emits resync', async () => {
     const h = harness({ seq: 1 });
     await h.service.subscribe('socket-1', { symbol: 'NSE:TEST', interval: '1' });
