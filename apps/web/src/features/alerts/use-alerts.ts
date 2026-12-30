@@ -18,6 +18,12 @@ export function useAlertFires(alertId?: string) {
     queryFn: ({ signal }) => apiFetch(`${path}/fires${alertId ? `?alertId=${alertId}` : ''}`, { schema: UserAlertFiresSchema, signal }) });
 }
 
+/** This symbol's newest fires, for the chart's markers; 200 is the server's largest page. */
+export function useSymbolFires(symbol: string) {
+  return useQuery({ queryKey: [...ALERTS_KEY, 'fires', 'symbol', symbol], refetchInterval: REFRESH_MS,
+    queryFn: ({ signal }) => apiFetch(`${path}/fires?${new URLSearchParams({ symbol, limit: '200' }).toString()}`, { schema: UserAlertFiresSchema, signal }) });
+}
+
 export function useUnseenFires(): number {
   return useAlertFires().data?.unseen ?? 0;
 }

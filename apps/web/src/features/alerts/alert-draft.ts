@@ -12,6 +12,8 @@ export interface Draft {
   kind: ConditionKind; symbol: string | null; interval: Interval | null; direction: CrossDirection; level: string;
   mode: 'enters' | 'exits'; low: string; high: string; percent: string; minutes: string;
   indicatorId: string; plot: string; otherPlot: string; value: string; inputs: Record<string, string | boolean>;
+  /** Divergence settings the form does not show, taken from the chart's indicator. */
+  divergence: IndicatorInputValues;
   kinds: DivergenceKind[]; market: (typeof MARKETS)[number]; symbols: string; keywords: string; newsImpact: 'high' | 'medium' | 'low';
   countries: string; title: string; eventImpact: 'High' | 'Medium' | 'Low'; afterMinutes: string;
   /** Null until chosen: the kind's usual one applies. */
@@ -20,7 +22,7 @@ export interface Draft {
 
 export const EMPTY_DRAFT: Draft = {
   kind: 'price-cross', symbol: null, interval: null, direction: 'up', level: '', mode: 'enters', low: '', high: '', percent: '', minutes: '15',
-  indicatorId: '', plot: '', otherPlot: '', value: '', inputs: {}, kinds: ['regular-bullish'], market: 'all', symbols: '', keywords: '', newsImpact: 'medium',
+  indicatorId: '', plot: '', otherPlot: '', value: '', inputs: {}, divergence: {}, kinds: ['regular-bullish'], market: 'all', symbols: '', keywords: '', newsImpact: 'medium',
   countries: '', title: '', eventImpact: 'High', afterMinutes: '5', frequency: null, expiry: '30d', note: '', sound: true, email: false,
 };
 
@@ -118,7 +120,7 @@ function condition(draft: Draft, context: BuildContext): unknown {
     case 'macd-divergence': {
       const defs = context.catalog.find(d => d.id === 'macd')?.inputs.filter(d => MACD_INPUTS.includes(d.id)) ?? [];
       const macd = { ...(base?.kind === 'macd-divergence' ? base.macd : {}), ...inputValues(draft, defs) };
-      return { ...base, kind: draft.kind, symbol, interval, kinds: draft.kinds, macd };
+      return { ...base, ...draft.divergence, kind: draft.kind, symbol, interval, kinds: draft.kinds, macd };
     }
     case 'news': {
       const markets = base?.kind === 'news' && base.markets[0] === draft.market ? base.markets : [draft.market];

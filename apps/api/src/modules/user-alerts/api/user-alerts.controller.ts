@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, ParseUUIDPipe, Post, Put, Query, Req, UnauthorizedException, UseGuards } from '@nestjs/common';
 import {
-  UserAlertBulkSchema, UserAlertCreateSchema, UserAlertUpdateSchema,
+  SymbolId, UserAlertBulkSchema, UserAlertCreateSchema, UserAlertUpdateSchema,
   type UserAlert, type UserAlertFires, type UserAlertList,
 } from '@aitrader/contracts';
 import type { Request } from 'express';
@@ -14,7 +14,7 @@ const userId = (req: AuthRequest): string => {
   if (!req.authUser) throw new UnauthorizedException();
   return req.authUser.id;
 };
-const FiresQuerySchema = z.strictObject({ alertId: z.uuid().exactOptional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
+const FiresQuerySchema = z.strictObject({ alertId: z.uuid().exactOptional(), symbol: SymbolId.exactOptional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
 
 function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const parsed = schema.safeParse(input);

@@ -127,7 +127,7 @@ export class UserAlerts {
     return { items: alerts.map(a => this.toDto(a)), counts, evaluatorStale: evaluatorStale(), tickSymbolsPerUser };
   }
 
-  async fires(userId: string, opts: { alertId?: string; limit: number }): Promise<UserAlertFires> {
+  async fires(userId: string, opts: { alertId?: string; symbol?: string; limit: number }): Promise<UserAlertFires> {
     const [items, unseen] = await Promise.all([this.fireLog.list(userId, opts), this.fireLog.unseen(userId)]);
     return { items, unseen };
   }

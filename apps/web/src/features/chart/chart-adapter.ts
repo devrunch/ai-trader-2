@@ -7,7 +7,13 @@ export type LinePoint = { time: number; value: number; color?: string } | { time
 /** How one plot looks; changing it repaints the series in place. */
 export interface SeriesStyle { visible: boolean; color: string; lineWidth: number; lineStyle: 'solid' | 'dashed' | 'dotted'; type: 'line' | 'step' | 'histogram' | 'circles' | 'area' | 'columns'; precision: number | null }
 /** `kind` picks the series class and never changes; the rest is the style it starts with. */
-export interface IndicatorSeriesOptions extends SeriesStyle { kind: 'line' | 'histogram' | 'area' | 'step' | 'circles'; pane: number; title: string }
+export interface IndicatorSeriesOptions extends SeriesStyle {
+  kind: 'line' | 'histogram' | 'area' | 'step' | 'circles'; pane: number; title: string;
+  /** Text on the line at `time`; a labelled series shows no value on the price scale. */
+  label?: { time: number; text: string; below: boolean };
+}
+/** A marker above the candle at `time`. */
+interface BarMarker { time: number; color: string }
 export interface LevelLine { value: number; title: string; color: string; lineStyle: SeriesStyle['lineStyle'] }
 export interface IndicatorSeriesLike {
   setData: (points: LinePoint[]) => void; update: (point: LinePoint) => void; applyStyle: (style: SeriesStyle) => void;
@@ -30,6 +36,10 @@ export interface ChartLike {
   priceToY(price: number): number | null;
   /** The price at a vertical pixel of the price pane, or null outside it. */
   yToPrice(y: number): number | null;
+  /** The price pane's height and the price scale's width, in pixels. */
+  priceArea(): { height: number; scaleWidth: number };
+  /** Replaces the markers on the candles. */
+  setMarkers(markers: readonly BarMarker[]): void;
   remove(): void;
 }
 /** What an overlay needs to place itself on the price pane and to turn a drag back into a price. */
@@ -45,6 +55,7 @@ export class ChartAdapter {
   private requestedBefore: number | undefined;
   private needOlder: ((before: number) => void) | undefined;
   private readonly unsubscribe: () => void;
+  private readonly barListeners = new Set<(shown: readonly Bar[]) => void>();
 
   constructor(private readonly chart: ChartLike, private colors: ChartColors) {
     chart.applyColors(colors);
@@ -71,6 +82,13 @@ export class ChartAdapter {
   }
 
 
+  /** Calls back now and whenever the set of bars on screen changes (not on a tick of the same bar); returns an unsubscribe. */
+  onBars(cb: (shown: readonly Bar[]) => void): () => void {
+    this.barListeners.add(cb);
+    cb(this.shown());
+    return () => { this.barListeners.delete(cb); };
+  }
+
   reset(bars: Bar[]): void {
     this.bars = bars;
     this.paintAll();
@@ -78,10 +96,12 @@ export class ChartAdapter {
 
   update(bar: Bar): void {
     const last = this.bars.at(-1);
-    if (last && last.time === bar.time) this.bars[this.bars.length - 1] = bar; else this.bars.push(bar);
+    const added = last?.time !== bar.time;
+    if (added) this.bars.push(bar); else this.bars[this.bars.length - 1] = bar;
     if (this.replayAt !== null) return;
     this.chart.candles.update(candle(bar));
     this.chart.volume.update(this.volume(bar));
+    if (added) this.announceBars();
   }
 
   /** Replay from the bar at `time` (ms): later bars disappear until stepped through. Returns the bar time shown, or null. */
@@ -100,7 +120,7 @@ export class ChartAdapter {
     const next = this.bars[Math.min(this.bars.length - 1, Math.max(0, i + direction))];
     if (!next || next.time === this.replayAt) return this.replayAt;
     this.replayAt = next.time;
-    if (direction === 1) { this.chart.candles.update(candle(next)); this.chart.volume.update(this.volume(next)); } else this.paintAll();
+    if (direction === 1) { this.chart.candles.update(candle(next)); this.chart.volume.update(this.volume(next)); this.announceBars(); } else this.paintAll();
     return next.time;
   }
 
@@ -109,10 +129,15 @@ export class ChartAdapter {
 
   replayStop(): void { this.replayAt = null; this.paintAll(); }
 
+  private shown(): readonly Bar[] { return this.replayAt === null ? this.bars : this.bars.filter(b => b.time <= (this.replayAt ?? 0)); }
+
+  private announceBars(): void { for (const cb of this.barListeners) cb(this.shown()); }
+
   private paintAll(): void {
-    const shown = this.replayAt === null ? this.bars : this.bars.filter(b => b.time <= (this.replayAt ?? 0));
+    const shown = this.shown();
     this.chart.candles.setData(shown.map(candle));
     this.chart.volume.setData(shown.map(b => this.volume(b)));
+    this.announceBars();
   }
 
   applyColors(colors: ChartColors): void {

@@ -1,4 +1,4 @@
-import type { IndicatorDefinition, IndicatorResult } from '@aitrader/contracts';
+import type { IndicatorDefinition, IndicatorDrawing, IndicatorResult, IndicatorUpdate } from '@aitrader/contracts';
 import { defaultStyle, isCustomColor, sameJson, type IndicatorStyle } from '../indicators';
 import type { ChartLike, IndicatorSeriesLike, LevelLine, LinePoint, SeriesStyle } from './chart-adapter';
 
@@ -16,13 +16,20 @@ const FIRST_INDICATOR_PANE = 2;
 const BREAKS_ON_NULL: ReadonlySet<string> = new Set(['line', 'step', 'area']);
 const TRANSPARENT = 'transparent';
 
+interface Entry {
+  item: Painted; pane: number; series: IndicatorSeriesLike[]; data: LinePoint[][];
+  /** The full set the server last sent, and the two-point series drawing it. */
+  drawings: readonly IndicatorDrawing[]; lines: IndicatorSeriesLike[];
+}
+
 /** Paints indicator plots imperatively: overlays on the price pane, the rest on their own panes; levels as price lines. */
 export class IndicatorLayer {
-  private painted: { item: Painted; pane: number; series: IndicatorSeriesLike[]; data: LinePoint[][] }[] = [];
+  private painted: Entry[] = [];
   /** Bar replay: nothing after this time (seconds) is painted. */
   private cutoff: number | null = null;
 
-  constructor(private readonly chart: Pick<ChartLike, 'addIndicatorSeries'>, private readonly color: (token: string) => string) {}
+  constructor(private readonly chart: Pick<ChartLike, 'addIndicatorSeries'>, private readonly color: (token: string) => string,
+    private readonly toneColor: (tone: IndicatorDrawing['tone']) => string) {}
 
   set(items: readonly Painted[]): void {
     const panes = assignPanes(items);
@@ -30,24 +37,28 @@ export class IndicatorLayer {
       const entry = this.painted.at(i);
       return entry !== undefined && entry.item.key === item.key && entry.item.definition === item.definition && entry.pane === panes.at(i);
     });
-    if (!sameLayout) { this.clear(); this.painted = items.map((item, i) => this.paint(item, panes[i] ?? 0)); return; }
+    if (!sameLayout) { this.repaint(items, panes); return; }
     this.painted.forEach((entry, i) => {
       const item = items[i];
       if (!item) return;
       const before = entry.item;
       entry.item = item;
       if (item.result !== before.result) {
+        entry.drawings = item.result.drawings ?? [];
         entry.data = item.definition.plots.map(plot => points(item.result, plot.id));
         entry.series.forEach((series, p) => { series.setData(bridged(this.visible(entry.data[p] ?? []), item.definition.plots[p]?.kind)); });
       }
       if (!sameJson(item.style, before.style) || item.hidden !== before.hidden) this.restyle(entry);
+      if (item.result !== before.result || item.hidden !== before.hidden) this.draw(entry);
     });
   }
 
   /** One live point for one indicator (FR-IN-5): straight to its series, never through React. */
-  update(key: string, point: { barTime: number; values: Record<string, number | null> }): void {
+  update(key: string, point: Pick<IndicatorUpdate, 'barTime' | 'values' | 'drawings'>): void {
     const entry = this.painted.find(e => e.item.key === key);
     if (!entry) return;
+    // A live set is the whole set for its range: it replaces the lines, and `[]` clears them.
+    if (point.drawings) { entry.drawings = point.drawings; this.draw(entry); }
     entry.item.definition.plots.forEach((plot, i) => {
       const value = point.values[plot.id];
       const series = entry.series[i];
@@ -75,6 +86,7 @@ export class IndicatorLayer {
     this.cutoff = time === null ? null : time / 1000;
     for (const entry of this.painted) {
       entry.series.forEach((series, p) => { series.setData(bridged(this.visible(entry.data[p] ?? []), entry.item.definition.plots[p]?.kind)); });
+      this.draw(entry);
     }
   }
 
@@ -84,11 +96,21 @@ export class IndicatorLayer {
   }
 
   /** Theme change: every series is created again with the new colours. */
-  recolor(): void { const items = this.painted.map(entry => entry.item); this.clear(); this.set(items); }
+  recolor(): void { const items = this.painted.map(entry => entry.item); this.repaint(items, assignPanes(items)); }
 
   destroy(): void { this.clear(); }
 
-  private paint(item: Painted, pane: number) {
+  /** New series for everything, keeping the newest drawings of a result that has not changed. */
+  private repaint(items: readonly Painted[], panes: readonly number[]): void {
+    const held = new Map(this.painted.map(entry => [entry.item.key, entry]));
+    this.clear();
+    this.painted = items.map((item, i) => {
+      const before = held.get(item.key);
+      return this.paint(item, panes[i] ?? 0, before?.item.result === item.result ? before.drawings : item.result.drawings ?? []);
+    });
+  }
+
+  private paint(item: Painted, pane: number, drawings: readonly IndicatorDrawing[]): Entry {
     const data = item.definition.plots.map(plot => points(item.result, plot.id));
     const series = item.definition.plots.map((plot, p) => {
       // Names belong in the legend; the price axis shows values only.
@@ -96,9 +118,23 @@ export class IndicatorLayer {
       handle.setData(bridged(this.visible(data[p] ?? []), plot.kind));
       return handle;
     });
-    const entry = { item, pane, series, data };
+    const entry: Entry = { item, pane, series, data, drawings, lines: [] };
     this.setLevels(entry);
+    this.draw(entry);
     return entry;
+  }
+
+  private draw(entry: Entry): void {
+    for (const line of entry.lines) line.remove();
+    const cutoff = this.cutoff;
+    const shown = entry.item.hidden === true ? [] : entry.drawings.filter(d => d.from.time < d.to.time && (cutoff === null || d.to.time / 1000 <= cutoff));
+    entry.lines = shown.map(d => {
+      const to = d.to.time / 1000;
+      const line = this.chart.addIndicatorSeries({ kind: 'line', type: 'line', visible: true, lineStyle: 'solid', lineWidth: 2, precision: null, color: this.toneColor(d.tone),
+        pane: d.pane === 'price' ? 0 : entry.pane, title: '', label: { time: to, text: d.label, below: d.tone === 'bull' } });
+      line.setData([{ time: d.from.time / 1000, value: d.from.value }, { time: to, value: d.to.value }]);
+      return line;
+    });
   }
 
   private restyle(entry: { item: Painted; series: IndicatorSeriesLike[] }): void {
@@ -125,7 +161,7 @@ export class IndicatorLayer {
 
   private paintColor(color: string): string { return isCustomColor(color) ? color : this.color(color); }
 
-  private clear(): void { for (const entry of this.painted) for (const series of entry.series) series.remove(); this.painted = []; }
+  private clear(): void { for (const entry of this.painted) for (const series of [...entry.lines, ...entry.series]) series.remove(); this.painted = []; }
 }
 
 /** Overlays share the price pane; others get their own, except a child of an indicator on its own pane, which joins that pane (as TradingView does) unless its pane choice says otherwise. */

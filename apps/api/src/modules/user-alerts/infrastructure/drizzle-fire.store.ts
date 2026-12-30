@@ -24,10 +24,10 @@ export class DrizzleFireStore implements FireStore {
     return rows.length > 0;
   }
 
-  async list(userId: string, { alertId, limit }: { alertId?: string; limit: number }): Promise<UserAlertFire[]> {
-    const mine = eq(userAlertFires.userId, userId);
+  async list(userId: string, { alertId, symbol, limit }: { alertId?: string; symbol?: string; limit: number }): Promise<UserAlertFire[]> {
     const rows = await withTimeout(() => this.db.select().from(userAlertFires)
-      .where(alertId === undefined ? mine : and(mine, eq(userAlertFires.alertId, alertId)))
+      .where(and(eq(userAlertFires.userId, userId),
+        alertId === undefined ? undefined : eq(userAlertFires.alertId, alertId), symbol === undefined ? undefined : eq(userAlertFires.symbol, symbol)))
       .orderBy(desc(userAlertFires.firedAt)).limit(limit), DB_TIMEOUT_MS);
     return rows.map(toFire);
   }

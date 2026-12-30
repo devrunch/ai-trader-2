@@ -1,4 +1,4 @@
-import { AreaSeries, CandlestickSeries, ColorType, HistogramSeries, LineSeries, LineStyle, LineType, createChart, type IChartApi, type IPriceLine, type LineWidth, type Time, type UTCTimestamp } from 'lightweight-charts';
+import { AreaSeries, CandlestickSeries, ColorType, HistogramSeries, LineSeries, LineStyle, LineType, createChart, createSeriesMarkers, type IChartApi, type IPriceLine, type LineWidth, type Time, type UTCTimestamp } from 'lightweight-charts';
 import type { ChartColors, ChartLike, IndicatorSeriesLike, IndicatorSeriesOptions, LinePoint, SeriesStyle } from './chart-adapter';
 
 const ts = (seconds: number): UTCTimestamp => seconds as UTCTimestamp;
@@ -18,6 +18,7 @@ export function createLwcChart(container: HTMLElement, timeZone: string, showSec
   const candles = chart.addSeries(CandlestickSeries, { borderVisible: false });
   const volume = chart.addSeries(HistogramSeries, { priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false }, 1);
   chart.panes()[1]?.setHeight(90);
+  const markers = createSeriesMarkers(candles, []);
 
   return {
     candles: {
@@ -48,6 +49,8 @@ export function createLwcChart(container: HTMLElement, timeZone: string, showSec
     addIndicatorSeries: options => addIndicatorSeries(chart, options),
     priceToY: price => candles.priceToCoordinate(price),
     yToPrice: y => candles.coordinateToPrice(y),
+    priceArea: () => ({ height: chart.paneSize(0).height, scaleWidth: chart.priceScale('right').width() }),
+    setMarkers: next => { markers.setMarkers(next.map(m => ({ time: ts(m.time), color: m.color, position: 'aboveBar', shape: 'arrowDown' }))); },
     remove: () => { chart.remove(); },
   };
 }
@@ -57,8 +60,8 @@ const LINE_STYLE = { solid: LineStyle.Solid, dashed: LineStyle.Dashed, dotted: L
 const priceFormat = (precision: number | null) => ({ type: 'price' as const, precision: precision ?? 2, minMove: 10 ** -(precision ?? 2) });
 
 function addIndicatorSeries(chart: IChartApi, options: IndicatorSeriesOptions): IndicatorSeriesLike {
-  const { kind, pane, title } = options;
-  const common = { title, priceLineVisible: false, lastValueVisible: true };
+  const { kind, pane, title, label } = options;
+  const common = { title, priceLineVisible: false, lastValueVisible: !label, crosshairMarkerVisible: !label };
   const series = kind === 'histogram' ? chart.addSeries(HistogramSeries, common, pane)
     : kind === 'area' ? chart.addSeries(AreaSeries, { ...common, bottomColor: 'transparent' }, pane)
     : chart.addSeries(LineSeries, common, pane);
@@ -71,6 +74,8 @@ function addIndicatorSeries(chart: IChartApi, options: IndicatorSeriesOptions): 
       lineType: style.type === 'step' ? LineType.WithSteps : LineType.Simple, lineVisible: style.type !== 'circles', pointMarkersVisible: style.type === 'circles' });
   };
   applyStyle(options);
+  // Size 0 draws the text alone.
+  if (label) createSeriesMarkers(series, [{ time: ts(label.time), position: label.below ? 'belowBar' : 'aboveBar', shape: 'circle', size: 0, color: options.color, text: label.text }]);
   let lines: IPriceLine[] = [];
   return {
     setData: points => { series.setData(points.map(p => linePoint(p, kind))); },

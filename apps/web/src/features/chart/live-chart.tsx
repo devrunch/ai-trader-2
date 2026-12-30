@@ -5,6 +5,9 @@ import { liveClient } from '../../shared/live/live-connection';
 import { statusText } from '../../shared/live/status-text';
 import { useThemeStore } from '../../shared/state';
 import { Skeleton } from '../../shared/ui/skeleton';
+import { alertFromIndicator, type AlertPrefill } from '../alerts';
+import type { ChartSurface } from './alert-markers';
+import { ChartAlerts } from './chart-alerts';
 import { ChartAdapter, type ChartScale } from './chart-adapter';
 import { exchangeTimeZone, readChartColors, readIndicatorColor } from './chart-theme';
 import { DrawingLayer } from './drawing-layer';
@@ -24,8 +27,9 @@ const INTERVAL_LABEL: Record<string, string> = { '1': '1m', '3': '3m', '5': '5m'
 /** `overlay` draws over the price pane (paper positions and orders); it places itself with the chart's scale, read every frame. */
 export function LiveChart({ symbol, interval, overlay }: { symbol: string; interval: Interval; overlay?: (scale: ChartScale) => ReactNode }) {
   const container = useRef<HTMLDivElement>(null);
-  // Set once per chart, so the overlay never reads a ref while rendering.
-  const [scale, setScale] = useState<ChartScale | null>(null);
+  // Set once per chart, so the overlays never read a ref while rendering.
+  const [surface, setSurface] = useState<ChartSurface | null>(null);
+  const [adding, setAdding] = useState<AlertPrefill | null>(null);
   const adapterRef = useRef<ChartAdapter | null>(null);
   const layerRef = useRef<IndicatorLayer | null>(null);
   const drawingRef = useRef<DrawingLayer | null>(null);
@@ -62,10 +66,10 @@ export function LiveChart({ symbol, interval, overlay }: { symbol: string; inter
     const el = container.current;
     if (!el) return;
     const chart = createLwcChart(el, exchangeTimeZone(symbol), isSecondInterval(interval));
-    setScale({ priceToY: price => chart.priceToY(price), yToPrice: y => chart.yToPrice(y) });
     const adapter = new ChartAdapter(chart, readChartColors());
     adapterRef.current = adapter;
-    layerRef.current = new IndicatorLayer(chart, token => readIndicatorColor(token));
+    setSurface({ chart, adapter });
+    layerRef.current = new IndicatorLayer(chart, token => readIndicatorColor(token), tone => readChartColors()[tone === 'bull' ? 'up' : 'down']);
     drawingRef.current = new DrawingLayer(chart, token => readIndicatorColor(token));
     const client = liveClient();
     const controller = new AbortController(); // E15: a late page for the previous symbol is never painted
@@ -104,7 +108,7 @@ export function LiveChart({ symbol, interval, overlay }: { symbol: string; inter
         .catch(() => undefined); // scrolling left again retries; a failed page never blanks the chart
     });
     setReplay(null);
-    return () => { cancelAnimationFrame(frame); offLegend(); controller.abort(); off(); layerRef.current?.destroy(); layerRef.current = null; drawingRef.current?.destroy(); drawingRef.current = null; adapter.destroy(); adapterRef.current = null; setScale(null); };
+    return () => { cancelAnimationFrame(frame); offLegend(); controller.abort(); off(); layerRef.current?.destroy(); layerRef.current = null; drawingRef.current?.destroy(); drawingRef.current = null; adapter.destroy(); adapterRef.current = null; setSurface(null); setAdding(null); };
   }, [symbol, interval]);
 
   useEffect(() => { adapterRef.current?.applyColors(readChartColors()); layerRef.current?.recolor(); }, [mode]);
@@ -137,11 +141,12 @@ export function LiveChart({ symbol, interval, overlay }: { symbol: string; inter
   return <div className="relative h-full min-h-80 w-full">
     <div ref={container} className={`absolute inset-0 ${replay?.phase === 'pick' ? 'cursor-crosshair' : ''}`} data-testid="chart-canvas"
       onClick={() => { if (replay?.phase === 'pick' && hovered) startReplay(hovered.bar.time); }} />
-    {loaded && !empty && scale && overlay?.(scale)}
+    {loaded && !empty && surface && overlay?.(surface.chart)}
+    {loaded && surface && <ChartAlerts surface={surface} symbol={symbol} interval={interval} hoveredTime={hovered?.bar.time} host={container} adding={adding} onAdd={setAdding} />}
     {loaded && <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col items-start gap-1.5">
       <OhlcLegend symbol={symbol} interval={INTERVAL_LABEL[interval] ?? interval} bar={hovered?.bar ?? newest.bar}
         previousClose={hovered ? hovered.prevClose : newest.prevClose} />
-      <IndicatorLegend rows={indicators.rows} />
+      <IndicatorLegend rows={indicators.rows} onAddAlert={item => { setAdding(alertFromIndicator(item.id, item.inputs)); }} />
     </div>}
     {loaded && !empty && <div className="absolute right-16 top-10 z-10 flex justify-end">
       {replay === null && <button type="button" className="rounded border bg-panel px-2 py-1 text-xs" onClick={() => { setReplay({ phase: 'pick' }); }}>Replay</button>}

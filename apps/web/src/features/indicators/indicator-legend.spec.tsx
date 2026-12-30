@@ -2,8 +2,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
+import { useState } from 'react';
 import type { IndicatorDefinition } from '@aitrader/contracts';
 import { Providers } from '../../app/providers';
+import { alertFromIndicator, NewAlertDialog, type AlertPrefill } from '../alerts';
 import { IndicatorLegend } from './indicator-legend';
 import { IndicatorPicker } from './indicator-picker';
 import { useIndicatorStore } from './state/indicator-store';
@@ -189,4 +191,45 @@ it('cancel keeps the stored style, reset to defaults restores the definition\'s 
   expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'hours enabled' }).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Ok' }));
   expect(useIndicatorStore.getState().presentation).toEqual({});
+});
+
+const macd: IndicatorDefinition = {
+  ref: 'builtin:macd@1', id: 'macd', version: 1, name: 'MACD', shortName: 'MACD', overlay: false, levels: [],
+  inputs: [{ id: 'fastLength', title: 'Fast Length', type: 'int', default: 12 }], plots: [{ id: 'macd', title: 'MACD', kind: 'line', color: 'blue', lineWidth: 1 }],
+};
+
+function AddHarness() {
+  const [adding, setAdding] = useState<AlertPrefill | null>(null);
+  const items = useIndicatorStore(s => s.items);
+  return <>
+    <IndicatorLegend rows={items.map(item => ({ item, definition: item.id === 'macd' || item.id === 'macddiv' ? { ...macd, id: item.id, shortName: item.id } : rsi,
+      result: undefined, error: undefined, loading: false, presentation: undefined, hidden: false }))} onAddAlert={item => { setAdding(alertFromIndicator(item.id, item.inputs)); }} />
+    {adding && <NewAlertDialog symbol="NSE:A" interval="5" initial={adding} onClose={() => { setAdding(null); }} />}
+  </>;
+}
+
+it('prefills the alert form from the legend', async () => {
+  server.use(http.get('*/v1/indicators', () => HttpResponse.json({ indicators: [rsi, macd] })));
+  useIndicatorStore.setState({ items: [{ key: 'r', id: 'rsi', inputs: { length: 7 } }] });
+  render(<Providers><AddHarness /></Providers>);
+  fireEvent.click(screen.getByRole('button', { name: 'Add alert' }));
+  expect(screen.getByLabelText<HTMLSelectElement>('Condition').value).toBe('indicator-value');
+  expect((await screen.findByLabelText<HTMLInputElement>('Length')).value).toBe('7');
+  expect(screen.getByLabelText<HTMLSelectElement>('Indicator').value).toBe('rsi');
+});
+
+it.each(['macd', 'macddiv'])('starts a %s indicator on the divergence condition with its inputs', async id => {
+  server.use(http.get('*/v1/indicators', () => HttpResponse.json({ indicators: [rsi, macd] })));
+  useIndicatorStore.setState({ items: [{ key: 'm', id, inputs: { fastLength: 8, pivotRight: 3 } }] });
+  render(<Providers><AddHarness /></Providers>);
+  fireEvent.click(screen.getByRole('button', { name: 'Add alert' }));
+  expect(screen.getByLabelText<HTMLSelectElement>('Condition').value).toBe('macd-divergence');
+  expect((await screen.findByLabelText<HTMLInputElement>('Fast Length')).value).toBe('8');
+  expect(screen.getByText(/confirmed, 3 bars after it/)).toBeDefined();
+});
+
+it('offers no alert on a Pine script', () => {
+  useIndicatorStore.setState({ items: [{ key: 'p', id: 'rsi', inputs: {}, pine: { source: 'x' } as never }] });
+  render(<Providers><AddHarness /></Providers>);
+  expect(screen.queryByRole('button', { name: 'Add alert' })).toBeNull();
 });
