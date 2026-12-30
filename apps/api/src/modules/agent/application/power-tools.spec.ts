@@ -404,7 +404,8 @@ describe('alert tools', () => {
   it('lists the user\'s alerts with their state and path', async () => {
     const w = alertsWorld();
     const { id } = await w.make();
-    expect(await w.call('listAlerts', {})).toEqual({ ok: true, data: [{ id, title: 'NSE:NIFTY crosses above 24500', state: 'active', path: 'tick', waiting: false, overCap: false }] });
+    expect(await w.call('listAlerts', {})).toStrictEqual({ ok: true, data: [{ id, title: 'NSE:NIFTY crosses above 24500', kind: 'price-cross', state: 'active', path: 'tick', waiting: false,
+      overCap: false, frequency: 'once', expiresAt: new Date(tenAm + 30 * 86_400_000).toISOString(), note: 'breakout' }] });
     expect(await w.call('listAlerts', {}, 'u2')).toEqual({ ok: true, data: [] });
   });
 
@@ -415,6 +416,13 @@ describe('alert tools', () => {
     expect((await w.alerts.list('u1')).items[0]).toMatchObject({ condition: { symbol: 'NSE:NIFTY', direction: 'up', level: 24800 }, note: 'breakout', frequency: 'once' });
     expect(await w.call('editAlert', { alertId: id, condition: JSON.stringify({ level: -1 }) })).toMatchObject({ ok: false, reason: 'VALIDATION_FAILED' });
     expect(await w.call('editAlert', { alertId: id })).toMatchObject({ ok: false, reason: 'INVALID_INPUT' });
+  });
+
+  it('keeps a paused alert paused when it is edited', async () => {
+    const w = alertsWorld();
+    const { id } = await w.make();
+    await w.call('pauseAlert', { alertId: id });
+    expect(await w.call('editAlert', { alertId: id, condition: { level: 24800 } })).toMatchObject({ ok: true, data: { id, state: 'paused' } });
   });
 
   it('pauses and resumes an alert', async () => {

@@ -135,7 +135,8 @@ export interface AlertBook {
 }
 
 /** What the model needs to name an alert and say how it is doing. */
-const alertRow = ({ id, title, state, path, waiting, overCap }: UserAlert) => ({ id, title, state, path, waiting, overCap });
+const alertRow = ({ id, title, condition, state, path, waiting, overCap, frequency, expiresAt, note, lastError }: UserAlert) =>
+  ({ id, title, kind: condition.kind, state, path, waiting, overCap, frequency, expiresAt, ...(note === null ? {} : { note }), ...(lastError === null ? {} : { lastError }) });
 
 async function findAlert(alerts: AlertBook, userId: string, id: string): Promise<UserAlert> {
   const found = (await alerts.list(userId)).items.find(a => a.id === id);
@@ -167,7 +168,7 @@ export function buildAlertTools(alerts: AlertBook, propose: (userId: string, act
   return [
     guardedTool({ name: 'listAlerts', description: 'The user\'s alerts with their ids. Call before changing one.',
       input: z.looseObject({}), run: async (_input, ctx) => (await alerts.list(ctx.userId)).items.map(alertRow) }, deps),
-    guardedTool({ name: 'editAlert', description: 'Change an alert: give only what changes (condition takes just the fields to change, e.g. {level}). This starts it again, also if it fired or expired.',
+    guardedTool({ name: 'editAlert', description: 'Change an alert: give only what changes (condition takes just the fields to change, e.g. {level}). A fired or expired alert starts again; a paused one stays paused (use resumeAlert).',
       input: AlertEdit, run: async (change, ctx) => alertRow(await alerts.update(ctx.userId, change.alertId, edited(await findAlert(alerts, ctx.userId, change.alertId), change))) }, deps),
     guardedTool({ name: 'pauseAlert', description: 'Pause an active alert.',
       input: ById, run: async (o, ctx) => alertRow(await alerts.setState(ctx.userId, o.alertId, 'paused')) }, deps),
