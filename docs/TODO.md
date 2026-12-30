@@ -36,23 +36,20 @@ Live on Coolify (Novam server) at https://ai-trader.app.outlfy.com; the EC2 box 
 - Paper trading in every currency (P5-9); watchlist (P9-3); price alerts (P9-4) and indicator alerts (P9-5)
 - Notifications and Resend email (P9-2); news ingest
 - Assistant working memory (P7-9); day-trader skills and risk gate (P8-1)
-- Economic calendar and Home with the pre-market brief (P9-6)
+- Economic calendar with India releases (RBI MPC, MoSPI) and Home with the pre-market brief (P9-6); rule-based news impact tags (P9-8)
 - Compute on Lambda and the assistant's `runBacktest` (P6-7)
 - Bar replay (P11-1); second-based intervals 1S/5S/15S/30S (P11-2)
-- Indicators: P4-1..5, P4-6 Pine runtime, P4-8b Style and Visibility tabs, P4-9 indicator on indicator, P4-10 presets and templates, P4-13a/b (53 built-ins)
+- Indicators: P4-1..5, P4-6 Pine runtime, P4-12 Pine editor and My scripts, P4-8b Style and Visibility tabs, P4-9 indicator on indicator, P4-10 presets and templates, P4-13a/b (53 built-ins)
 - Deploy: bare-metal kit (P10-1/2) and Docker/Coolify kit (P10-5/6)
 
 ## Pending build work
 
 | Area | Item | Notes |
 |---|---|---|
-| Phase 4 | P4-12 Pine editor | Branch `task/P4-12-pine-editor` on the worker remote, not merged |
 | Phase 4 | P4-7 TradingView parity fixtures | Needs captured TradingView values (T10) |
 | Zerodha | Auto-login fails from the Coolify server's IP | Manual daily connect until fixed (T12) |
-| Calendar | RBI and other Indian events missing from the feed | |
 | UI | Fuller phone layout pass | Phone toolbar done (UI-3) |
 | Performance | API search index memory (~200 MB) | A compact form cost 5x query time and saved no memory; revisit |
-| Phase 9 | News impact tagging | |
 | Agent | Self-improvement part 4: loss notes become a *proposed* prompt version the owner approves | Needs a draft state in the prompt registry and Admin wording agreed with the owner first |
 | Alerts | FCM push to phones (ALERTS Task 17) | Owner skipped for now (2026-12-30); needs a Firebase project and key |
 | Alerts | Readiness and the periodic tick reload assume one API instance | With two, the instance not running the minute job reports `user-alerts` down; prod runs one |
