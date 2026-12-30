@@ -26,7 +26,7 @@ export function ChartAlerts({ surface, symbol, interval, hoveredTime, host, addi
   const add = (price: string | null) => { close(); if (price !== null) onAdd(alertAtPrice(price)); };
   return <>
     <AlertHandles surface={surface} lines={lines} start={start} format={format} />
-    <button ref={plus} type="button" hidden className="absolute z-10 size-5 rounded border bg-panel text-sm leading-none" onClick={() => { add(hovered()); }}>+</button>
+    <button ref={plus} type="button" hidden className="absolute z-[3] size-5 rounded border bg-panel text-sm leading-none" onClick={() => { add(hovered()); }}>+</button>
     {menu && <div role="menu" className="absolute z-20 rounded border bg-popover p-1 text-xs shadow-lg" style={{ left: menu.x, top: menu.y }}>
       <button type="button" role="menuitem" autoFocus className="num rounded px-2 py-1 hover:bg-muted" onClick={() => { add(menu.price); }}>Add alert at {menu.price}</button>
     </div>}

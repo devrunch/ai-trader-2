@@ -9,14 +9,11 @@ export function toTick(price: number, tick: number): number {
   return Number((Math.round(price / tick) * tick).toFixed(decimals));
 }
 
-/** A press that moves less than this is a click or a jitter, not a drag. */
-const THRESHOLD_PX = 4;
-
 /**
  * Dragging a level line on the chart: the line follows the pointer (in chart prices) and the new level is saved
- * once, on release. Nothing is saved for a press that stays within a few pixels.
+ * once, on release. A press that moves less than `thresholdPx` is a click or a jitter and saves nothing.
  */
-export function useLineDrag(scale: PriceScale, tick: number, onDrop: (key: string, price: number) => void) {
+export function useLineDrag(scale: PriceScale, tick: number, onDrop: (key: string, price: number) => void, thresholdPx = 0) {
   const [drag, setDrag] = useState<{ key: string; price: number } | null>(null);
   const start = (key: string, price: number, event: ReactPointerEvent) => {
     const fromY = scale.priceToY(price);
@@ -26,11 +23,11 @@ export function useLineDrag(scale: PriceScale, tick: number, onDrop: (key: strin
     let latest = price;
     let dragging = false;
     const move = (e: PointerEvent) => {
-      dragging ||= Math.abs(e.clientY - startY) >= THRESHOLD_PX;
+      dragging ||= Math.abs(e.clientY - startY) >= thresholdPx;
       if (!dragging) return;
       const next = scale.yToPrice(fromY + e.clientY - startY);
       if (next === null) return;
-      latest = Math.abs(e.clientY - startY) < THRESHOLD_PX ? price : toTick(next, tick);
+      latest = Math.abs(e.clientY - startY) < thresholdPx ? price : toTick(next, tick);
       setDrag({ key, price: latest });
     };
     const end = () => {

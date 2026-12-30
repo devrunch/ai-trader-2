@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { ChartSurface } from './alert-markers';
 
-/** Half the + button's height. */
+/** Half the + button's side. */
 const HALF = 10;
 
+/** Whether the + would sit over another of the chart's controls. */
+function covers(plus: HTMLElement, host: HTMLElement): boolean {
+  const a = plus.getBoundingClientRect();
+  return [...host.querySelectorAll('button, [role="slider"]')].some(other => {
+    if (other === plus || getComputedStyle(other).visibility === 'hidden') return false;
+    const b = other.getBoundingClientRect();
+    return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  });
+}
+
 /**
- * "Add alert at {price}" from the chart: a + beside the price scale at the pointer's height, and a right-click menu.
+ * "Add alert at {price}" from the chart: a + on the price scale at the pointer's height, and a right-click menu.
  * The + moves through its own style, so pointer moves render nothing.
  */
 export function usePriceMenu(surface: ChartSurface, canvas: RefObject<HTMLElement | null>, format: (price: number) => string) {
@@ -29,14 +39,16 @@ export function usePriceMenu(surface: ChartSurface, canvas: RefObject<HTMLElemen
       const button = plus.current;
       if (!button || event.target === button) return;
       const hit = at(event);
-      if (!hit) { hide(); return; }
+      if (!hit || (event.target instanceof Element && event.target.closest('button, [role="slider"]'))) { hide(); return; }
       hoverPrice.current = hit.price;
       const label = `Add alert at ${hit.price}`;
       button.hidden = false;
       button.style.top = `${String(hit.y - HALF)}px`;
-      button.style.right = `${String(surface.chart.priceArea().scaleWidth)}px`;
+      // Inside the scale's inner edge, clear of the controls in the price pane.
+      button.style.right = `${String(Math.max(0, surface.chart.priceArea().scaleWidth - 2 * HALF))}px`;
       button.setAttribute('aria-label', label);
       button.title = label;
+      if (covers(button, host)) hide();
     };
     const context = (event: MouseEvent) => {
       const hit = at(event);

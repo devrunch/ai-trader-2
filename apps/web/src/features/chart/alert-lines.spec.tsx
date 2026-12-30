@@ -100,6 +100,26 @@ it('sends a second drop only after the first is saved, so the last one wins', as
   expect(level()).toBe('150');
 });
 
+it('does not re-arm an alert that fired before its queued second save', async () => {
+  server.use(http.put('*/v1/alerts/:id', async ({ request }) => {
+    sent.push(await request.json());
+    await new Promise<void>(resolve => { release = resolve; });
+    alerts = [priceAlert(1, { state: 'fired' })];
+    return HttpResponse.json(alerts[0]);
+  }));
+  show();
+  drag(await handleAt());
+  await waitFor(() => { expect(sent).toHaveLength(1); });
+  const handle = await handleAt();
+  fireEvent.pointerDown(handle, { clientY: 70 });
+  fireEvent.pointerMove(window, { clientY: 50 });
+  fireEvent.pointerUp(window, { clientY: 50 });
+  release();
+  await waitFor(() => { expect(screen.queryByRole('slider')).toBeNull(); });
+  await settle();
+  expect(sent).toHaveLength(1);
+});
+
 it('does not re-arm an alert that fired while it was being dragged', async () => {
   const client = new QueryClient();
   render(<QueryClientProvider client={client}><ChartAlerts surface={fakeSurface()} symbol="NSE:A" hoveredTime={undefined} host={{ current: null }} adding={null} onAdd={() => undefined} interval="1" /></QueryClientProvider>);
@@ -124,5 +144,48 @@ it('offers the price the + button shows, even if the scale moved since', () => {
   surface.chart.yToPrice = () => 999;
   fireEvent.click(plus);
   expect(onAdd).toHaveBeenCalledWith({ kind: 'price-cross', direction: 'either', level: '120.00' });
+  host.remove();
+});
+
+/** The + button beside a chart that also holds another control. */
+function besideControl() {
+  const host = document.body.appendChild(document.createElement('div'));
+  const canvas = host.appendChild(document.createElement('div'));
+  const control = host.appendChild(document.createElement('button'));
+  render(<Providers><ChartAlerts surface={fakeSurface()} symbol="NSE:A" interval="1" hoveredTime={undefined} host={{ current: canvas }} adding={null} onAdd={() => undefined} /></Providers>);
+  const plus = () => host.ownerDocument.querySelector<HTMLButtonElement>('[aria-label^="Add alert at"]');
+  return { host, canvas, control, plus };
+}
+
+it('keeps the + inside the price scale and under the other chart controls', () => {
+  const { host, canvas, plus } = besideControl();
+  fireEvent.pointerMove(canvas, { clientY: 80 });
+  // The fake scale is 60 wide and the + 20.
+  expect(plus()?.style.right).toBe('40px');
+  expect(plus()?.className).toContain('z-[3]');
+  host.remove();
+});
+
+it('hides the + while the pointer is on another control', () => {
+  const { host, canvas, control } = besideControl();
+  fireEvent.pointerMove(canvas, { clientY: 80 });
+  const button = screen.getByRole('button', { name: 'Add alert at 120.00' });
+  fireEvent.pointerMove(control, { clientY: 80 });
+  expect(button.hidden).toBe(true);
+  host.remove();
+});
+
+it('hides the + where it would cover another control', () => {
+  const { host, canvas, control } = besideControl();
+  const box = (top: number) => () => new DOMRect(0, top, 20, 20);
+  fireEvent.pointerMove(canvas, { clientY: 80 });
+  const button = screen.getByRole('button', { name: 'Add alert at 120.00' });
+  button.getBoundingClientRect = box(70);
+  control.getBoundingClientRect = box(85);
+  fireEvent.pointerMove(canvas, { clientY: 80 });
+  expect(button.hidden).toBe(true);
+  control.getBoundingClientRect = box(90);
+  fireEvent.pointerMove(canvas, { clientY: 80 });
+  expect(button.hidden).toBe(false);
   host.remove();
 });
