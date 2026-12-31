@@ -81,7 +81,7 @@ plot(100 * (sm1 - sm2) / (sm1 + sm2), "Chande MO")`,
 
 export const AWESOME = defineBuiltin({
   id: 'ao', name: 'Awesome Oscillator', shortName: 'AO', overlay: false, inputs: [],
-  plots: [{ id: 'ao', title: 'AO', kind: 'histogram', color: 'green', lineWidth: 1 }], levels: zero,
+  plots: [{ id: 'ao', title: 'AO', kind: 'histogram', color: 'green', lineWidth: 1, colorBy: 'slope' }], levels: zero,
   warmup: () => 34,
   pine: `${header('Awesome Oscillator', 'AO')}
 plot(ta.sma(hl2, 5) - ta.sma(hl2, 34), "AO", style = plot.style_columns)`,
