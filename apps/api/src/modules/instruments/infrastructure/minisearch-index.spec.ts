@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { MiniSearchIndex } from './minisearch-index';
 import { POPULAR_INSTRUMENTS } from './popular-instruments';
 import { instrument } from '../application/instruments.spec-helper';
-import type { Instrument } from '../domain';
+import { InstrumentId, type Instrument } from '../domain';
 import { DerivSource, KiteSource } from './sources/index';
 import { clock, fixtureText, signal, silentSourceLogger } from './sources/source-fixtures.spec-helper';
 
@@ -203,4 +203,12 @@ it('reads "niftyfut" as NIFTY futures even when a near name matches loosely, and
   expect(search('niftyfut')[0]).toBe('NSE:NIFTY1!');
   expect(search('nifty25000ce')[0]).toBe('NSE:NIFTY261109C25000');
   expect(search('input')[0]).toBe('NSE:INPUT');
+});
+it('never reads a word that only ends in "put" or "call" as options: "input", "infycall"', () => {
+  const infy = InstrumentId.parse('NSE:INFY');
+  index.rebuild([instrument('NSE:INFY'), instrument('NSE:INFY261126P1500', { type: 'option', optionType: 'PE', strike: 1500, expiry: '2026-11-26', underlying: infy }),
+    instrument('NSE:RECLTD'), instrument('NSE:INFY261126C1500', { type: 'option', optionType: 'CE', strike: 1500, expiry: '2026-11-26', underlying: infy })]);
+  expect(search('input')).toEqual([]);
+  expect(search('infycall')).toEqual([]);
+  expect(search('infy 1500put')).toEqual(['NSE:INFY261126P1500']);
 });

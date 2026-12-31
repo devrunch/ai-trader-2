@@ -22,12 +22,12 @@ const month = (word: string): number | undefined => {
   return n < 0 ? undefined : n + 1;
 };
 
-/** "nifty50" is "nifty 50", "25000ce" is "25000 ce", "niftyfut" is "nifty fut". */
+/** "nifty50" is "nifty 50", "25000ce" is "25000 ce", "niftyfut" is "nifty fut". Only futures words split off letters: "input" stays a word. */
 export function splitGlued(raw: string): string {
   return raw.trim().split(/\s+/).flatMap(word => {
     const parts = word.split(/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/i);
     const last = parts.at(-1);
-    const suffix = last === undefined ? undefined : WORDS.find(w => w.length >= 3 && last.toLowerCase().endsWith(w) && last.length > w.length);
+    const suffix = last === undefined ? undefined : FUTURES.find(w => last.toLowerCase().endsWith(w) && last.length > w.length);
     return suffix && last ? [...parts.slice(0, -1), last.slice(0, -suffix.length), suffix] : parts;
   }).join(' ');
 }
