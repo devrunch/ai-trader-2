@@ -175,7 +175,7 @@ it('finds options by strike and call or put: "nifty 25000 ce", "reliance 1320 pu
   expect(search('nifty 25000').slice(0, 2)).toEqual(['NSE:NIFTY261109C25000', 'NSE:NIFTY261109P25000']);
   expect(search('reliance 1320 put')[0]).toBe('NSE:RELIANCE261123P1320');
   expect(search('gold 166000 call')[0]).toBe('MCX:GOLD261127C166000');
-  expect(search('nifty ce').slice(0, 3)).toEqual(['NSE:NIFTY261109C25000', 'NSE:NIFTY261109C25050', 'NSE:NIFTY261109C25100']);
+  expect(search('nifty ce').slice(0, 3)).toEqual(['NSE:NIFTY261109C25050', 'NSE:NIFTY261109C25000', 'NSE:NIFTY261109C25100']);
 });
 it('finds a month\'s contracts: "nifty dec fut", "nifty jan", "nifty jan 2027 fut"', async () => {
   await kiteIndex();
@@ -211,4 +211,18 @@ it('never reads a word that only ends in "put" or "call" as options: "input", "i
   expect(search('input')).toEqual([]);
   expect(search('infycall')).toEqual([]);
   expect(search('infy 1500put')).toEqual(['NSE:INFY261126P1500']);
+});
+it('finds BSE index futures and options: "sensex fut", "sensex 81500 ce", "bankex fut"', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  index.rebuild(kite.instruments);
+  expect(search('sensex fut').slice(0, 2)).toEqual(['BSE:SENSEX1!', 'BSE:SENSEX2!']);
+  expect(search('sensex 81500 ce')[0]).toBe('BSE:SENSEX261112C81500');
+  expect(search('bankex fut')[0]).toBe('BSE:BANKEX1!');
+});
+it('lists options asked without a strike around the middle strike of each expiry, where at the money sits', () => {
+  const nifty = InstrumentId.parse('NSE:NIFTY');
+  const strikes = [24000, 24500, 25000, 25500, 26000];
+  index.rebuild([instrument('NSE:NIFTY', { type: 'index' }), ...strikes.map(strike => instrument(`NSE:NIFTY261126C${String(strike)}`,
+    { type: 'option', optionType: 'CE', strike, expiry: '2026-11-26', underlying: nifty }))]);
+  expect(search('nifty ce').slice(0, 3)).toEqual(['NSE:NIFTY261126C25000', 'NSE:NIFTY261126C24500', 'NSE:NIFTY261126C25500']);
 });
