@@ -167,3 +167,45 @@ describe('worker limits (E26)', () => {
     expect(await pineWorkerFile()).toMatch(/pine-worker/);
   });
 });
+
+// FR-IN-10, FR-IN-31: a script's per-bar `color =` reaches the caller.
+describe('per-bar plot colours', () => {
+  const script = (color: string): string => `//@version=5\nindicator("C")\nplot(close - open, "D", style = plot.style_columns, color = ${color})`;
+  const tone = (bar: Bar): string => bar.close > bar.open ? '#00ff00' : '#ff0000';
+  const BY_DIRECTION = script('close > open ? #00ff00 : #ff0000');
+
+  it('returns one colour per bar when the script colours bars differently', async () => {
+    const { service } = await setup();
+    const result = await service.compute(request(pine(BY_DIRECTION), 50));
+    expect(result.plots[0]?.colors).toEqual(history.slice(-50).map(tone));
+  });
+
+  it('returns no colours for a plot with one constant colour', async () => {
+    const { service } = await setup();
+    const result = await service.compute(request(pine(script('color.red')), 50));
+    expect(result.plots[0]).not.toHaveProperty('colors');
+  });
+
+  it('returns null where the script gives no colour', async () => {
+    const { service } = await setup();
+    const result = await service.compute(request(pine(script('close > open ? color.rgb(1, 2, 3) : na')), 50));
+    expect(result.plots[0]?.colors).toEqual(history.slice(-50).map(bar => bar.close > bar.open ? 'rgb(1, 2, 3)' : null));
+  });
+
+  it('sends the colour of each live tick and new bar', async () => {
+    const { service } = await setup();
+    const { stream } = await service.open(request(pine(BY_DIRECTION), 20));
+    const last = history.at(-1) as Bar;
+    const up = await stream.push({ ...last, close: last.open + 1 });
+    const down = await stream.push({ ...last, time: last.time + STEP, close: last.open - 1 });
+    stream.close();
+    expect(up?.colors).toEqual({ d: '#00ff00' });
+    expect(down?.colors).toEqual({ d: '#ff0000' });
+  });
+
+  it.each([['macd', 'histogram'], ['ao', 'ao']])('a forked %s colours its bars differently', async (id, plot) => {
+    const { service } = await setup();
+    const result = await service.compute(request(pine(service.source(`builtin:${id}@1`)), 100));
+    expect(new Set(result.plots.find(p => p.id === plot)?.colors).size).toBeGreaterThan(1);
+  });
+});

@@ -1,8 +1,9 @@
 import { parentPort } from 'node:worker_threads';
+import { PLOT_COLOR_PATTERN } from '@aitrader/contracts';
 import * as pinets from 'pinets';
 import { z } from 'zod';
 import { idsFromTitles, pineInputIds, type PineMeta } from '../../domain/pine/pine-definition';
-import { HostMessageSchema, type Candle, type PlotRow, type WorkerMessage } from './pine-protocol';
+import { HostMessageSchema, type Candle, type ColorRow, type PlotRow, type WorkerMessage } from './pine-protocol';
 
 // PineTS's bundled declarations don't resolve under NodeNext; the parts used here are typed from what the worker calls.
 interface Provider {
@@ -27,7 +28,7 @@ const DescribeContextSchema = z.object({
 });
 
 /** The parts of a streamed context read on every tick; checked shallowly so a tick costs no schema walk over 5,000 points. */
-interface PlotPoints { title?: string | undefined; options: { style?: string | undefined }; data: { time: number; value: unknown }[] }
+interface PlotPoints { title?: string | undefined; options: { style?: string | undefined }; data: { time: number; value: unknown; options?: { color?: unknown } | undefined }[] }
 interface StreamContext { plots: Record<string, PlotPoints> }
 function isStreamContext(value: unknown): value is StreamContext {
   return typeof value === 'object' && value !== null && 'plots' in value && typeof value.plots === 'object' && value.plots !== null;
@@ -41,6 +42,7 @@ const SECONDARY_TTL_MS = 5000;
 const NON_NUMERIC_STYLES = new Set(['hline', 'shape', 'background', 'char', 'label', 'table', 'linefill']);
 
 const numeric = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null;
+const colorOf = (value: unknown): string | null => typeof value === 'string' && PLOT_COLOR_PATTERN.test(value) ? value : null;
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 /** Plots that carry numbers, in call order, with the ids the definition gives them. */
@@ -156,19 +158,29 @@ class Run {
     this.waiting = null;
     if (this.plots.length === 0) this.plots = numericPlots(payload.plots);
     const reason = this.notes.size > 0 ? [...this.notes].join('; ').slice(0, 300) : undefined;
-    const rows = this.seeded ? [this.lastRow(payload.plots)] : this.allRows(payload.plots);
+    const computed = this.seeded ? this.lastRow(payload.plots) : this.allRows(payload.plots);
     this.seeded = true;
-    send({ type: 'rows', ref: waiting.ref, rows, ...(reason === undefined ? {} : { reason }) });
+    send({ type: 'rows', ref: waiting.ref, ...computed, ...(reason === undefined ? {} : { reason }) });
   }
 
-  private allRows(plots: Record<string, PlotPoints>): PlotRow[] {
-    const rows = new Map<number, PlotRow>(this.candles.map(c => [c.openTime, Object.fromEntries(this.plots.map(p => [p.id, null]))]));
-    for (const { key, id } of this.plots) for (const point of plots[key]?.data ?? []) { const row = rows.get(point.time); if (row) row[id] = numeric(point.value); }
-    return this.candles.map(c => rows.get(c.openTime) ?? {});
+  private allRows(plots: Record<string, PlotPoints>): { rows: PlotRow[]; colors: ColorRow[] } {
+    const blank = (): Record<string, null> => Object.fromEntries(this.plots.map(p => [p.id, null]));
+    const byTime = new Map<number, { row: PlotRow; color: ColorRow }>(this.candles.map(c => [c.openTime, { row: blank(), color: blank() }]));
+    for (const { key, id } of this.plots) {
+      for (const point of plots[key]?.data ?? []) {
+        const at = byTime.get(point.time);
+        if (!at) continue;
+        at.row[id] = numeric(point.value);
+        at.color[id] = colorOf(point.options?.color);
+      }
+    }
+    return { rows: this.candles.map(c => byTime.get(c.openTime)?.row ?? {}), colors: this.candles.map(c => byTime.get(c.openTime)?.color ?? {}) };
   }
 
-  private lastRow(plots: Record<string, PlotPoints>): PlotRow {
-    return Object.fromEntries(this.plots.map(({ key, id }) => [id, numeric(plots[key]?.data.at(-1)?.value)]));
+  private lastRow(plots: Record<string, PlotPoints>): { rows: PlotRow[]; colors: ColorRow[] } {
+    const last = this.plots.map(({ key, id }) => ({ id, point: plots[key]?.data.at(-1) }));
+    return { rows: [Object.fromEntries(last.map(({ id, point }) => [id, numeric(point?.value)]))],
+      colors: [Object.fromEntries(last.map(({ id, point }) => [id, colorOf(point?.options?.color)]))] };
   }
 
   private fail(error: unknown): void {

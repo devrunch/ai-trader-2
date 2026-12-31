@@ -49,7 +49,7 @@ slow_ma = sma_source == "SMA" ? ta.sma(src, slow_length) : ta.ema(src, slow_leng
 macd = fast_ma - slow_ma
 signal = sma_signal == "SMA" ? ta.sma(macd, signal_length) : ta.ema(macd, signal_length)
 hist = macd - signal
-plot(hist, "Histogram", style = plot.style_columns)
+plot(hist, "Histogram", style = plot.style_columns, color = hist >= 0 ? (hist[1] < hist ? #26A69A : #B2DFDB) : (hist[1] < hist ? #FFCDD2 : #FF5252))
 plot(macd, "MACD")
 plot(signal, "Signal")`,
 });

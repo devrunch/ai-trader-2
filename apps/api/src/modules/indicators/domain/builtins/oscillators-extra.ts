@@ -84,7 +84,8 @@ export const AWESOME = defineBuiltin({
   plots: [{ id: 'ao', title: 'AO', kind: 'histogram', color: 'green', lineWidth: 1, colorBy: 'slope' }], levels: zero,
   warmup: () => 34,
   pine: `${header('Awesome Oscillator', 'AO')}
-plot(ta.sma(hl2, 5) - ta.sma(hl2, 34), "AO", style = plot.style_columns)`,
+ao = ta.sma(hl2, 5) - ta.sma(hl2, 34)
+plot(ao, "AO", color = ao - ao[1] <= 0 ? #F44336 : #009688, style = plot.style_columns)`,
 });
 
 const barsBack = (length: number): number => Math.floor(length / 2) + 1;

@@ -206,3 +206,22 @@ describe('LiveIndicators chains', () => {
     expect(open.mock.calls.filter(([r]) => r.instanceId === 'c')).toHaveLength(2);
   });
 });
+
+// FR-IN-5, FR-IN-10: per-bar colours travel with their values.
+describe('LiveIndicators colours', () => {
+  it('sends a tick\'s colours and gives a late joiner the series with them', async () => {
+    const { live, open, sent } = setup();
+    open.mockImplementation(() => Promise.resolve({
+      result: { instrumentId: 'NSE:INFY', resolvedId: 'NSE:INFY', interval: '5', ref: 'pine:0123456789ab@1', inputs: {},
+        times: [1000], plots: [{ id: 'ma', values: [1], colors: ['#111111'] }], status: { state: 'ok' } },
+      stream: { push: (b: Bar) => Promise.resolve({ barTime: b.time, values: { ma: b.close }, colors: { ma: b.close > 12 ? '#333333' : '#222222' } }), close: () => undefined },
+    }));
+    await live.subscribe('sock1', { subscriptionId: subs.s1?.id, indicators: [{ instanceId: 'a', indicator: sma }] });
+    live.bar(subs.s1 as SubscriptionRef, bar(2000, 12), 1);
+    live.bar(subs.s1 as SubscriptionRef, bar(2000, 13), 2);
+    await flush();
+    expect(sent.at(-1)?.[2]).toMatchObject({ values: { ma: 13 }, colors: { ma: '#333333' } });
+    const ack = await live.subscribe('sock2', { subscriptionId: subs.s2?.id, indicators: [{ instanceId: 'b', indicator: sma }] });
+    expect(ack).toMatchObject({ results: [{ result: { plots: [{ values: [1, 13], colors: ['#111111', '#333333'] }] } }] });
+  });
+});

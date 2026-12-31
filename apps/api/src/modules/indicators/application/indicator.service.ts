@@ -6,7 +6,7 @@ import { InvalidIndicatorInputError, UnknownIndicatorError } from '../domain/err
 import { resolveInputs, type ResolvedInputs } from '../domain/inputs';
 import { shiftByOffset } from '../domain/offset';
 import { IndicatorStream } from './indicator-stream';
-import type { IndicatorInstance, IndicatorProgram, PlotValues, RuntimeContext } from './ports/indicator-runtime';
+import type { IndicatorInstance, IndicatorProgram, PlotColors, PlotValues, RuntimeContext } from './ports/indicator-runtime';
 import type { ScriptInspector } from './ports/script-inspector';
 import type { RuntimeResolver } from './runtime-resolver';
 import { SourcedInstance } from './sourced-instance';
@@ -84,13 +84,16 @@ export class IndicatorService {
     const times = page.bars.map(b => b.time);
     const from = Math.max(0, times.length - limit);
     const drawings = this.drawings(program, page, rows, times[from]);
+    const colors = instance.colors ?? [];
+    const coloured = ids.filter(id => coloursDiffer(id, rows, colors));
     const result: IndicatorResult = {
       instrumentId: page.instrumentId, resolvedId: page.resolvedId, interval: request.interval, ref, inputs,
       times: times.slice(from), status: page.status, ...(instance.reason === undefined ? {} : { reason: instance.reason }),
       ...(drawings && { drawings }),
-      plots: ids.map(id => ({ id, values: shiftByOffset(rows.map(row => row[id] ?? null), offsets[id] ?? 0).slice(from) })),
+      plots: ids.map(id => ({ id, values: shiftByOffset(rows.map(row => row[id] ?? null), offsets[id] ?? 0).slice(from),
+        ...(coloured.includes(id) && { colors: colors.slice(from).map(row => row[id] ?? null) }) })),
     };
-    return { result, stream: new IndicatorStream(instance, ids, offsets, { times, rows }, times.at(-1)) };
+    return { result, stream: new IndicatorStream(instance, ids, offsets, { times, rows }, times.at(-1), coloured) };
   }
 
   /** Found on closed bars only, so a forming bar confirms nothing; lines starting before the returned range are left out. */
@@ -120,6 +123,11 @@ export class IndicatorService {
     }
     return infos;
   }
+}
+
+/** One constant colour is left to the user's style; bars without a value don't count. */
+function coloursDiffer(id: string, rows: readonly PlotValues[], colors: readonly PlotColors[]): boolean {
+  return new Set(colors.filter((_, i) => (rows[i]?.[id] ?? null) !== null).map(row => row[id] ?? null)).size > 1;
 }
 
 /** A chain needs the parent converged before the child starts, so the warm-ups add up. */

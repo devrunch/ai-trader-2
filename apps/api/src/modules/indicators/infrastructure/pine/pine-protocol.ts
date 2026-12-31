@@ -1,3 +1,4 @@
+import { PlotColorSchema } from '@aitrader/contracts';
 import { z } from 'zod';
 
 /** PineTS's candle shape. */
@@ -6,6 +7,9 @@ export type Candle = z.infer<typeof CandleSchema>;
 
 const PlotRowSchema = z.record(z.string(), z.number().nullable());
 export type PlotRow = z.infer<typeof PlotRowSchema>;
+
+const ColorRowSchema = z.record(z.string(), PlotColorSchema);
+export type ColorRow = z.infer<typeof ColorRowSchema>;
 
 const InputValues = z.record(z.string(), z.union([z.number(), z.boolean(), z.string()]));
 
@@ -31,7 +35,7 @@ const MetaSchema = z.object({
 /** Worker → host. */
 export const WorkerMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('meta'), ref: z.number(), meta: MetaSchema }),
-  z.object({ type: z.literal('rows'), ref: z.number(), rows: z.array(PlotRowSchema), reason: z.string().optional() }),
+  z.object({ type: z.literal('rows'), ref: z.number(), rows: z.array(PlotRowSchema), colors: z.array(ColorRowSchema), reason: z.string().optional() }),
   z.object({ type: z.literal('error'), ref: z.number(), message: z.string() }),
   /** A script asked `request.security` for other data; the host answers with `candles`. */
   z.object({ type: z.literal('fetch'), fetch: z.number(), instance: z.number(), symbol: z.string(), timeframe: z.string(), from: z.number().optional(), to: z.number().optional() }),
