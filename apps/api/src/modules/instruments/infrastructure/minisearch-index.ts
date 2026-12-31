@@ -2,7 +2,7 @@ import MiniSearch from 'minisearch';
 import type { InstrumentSummary } from '@aitrader/contracts';
 import { InstrumentId, type Instrument } from '../domain/index.js';
 import type { SearchIndex, SearchOptions } from '../application/ports/search-index.js';
-import { compareFutures, futuresQuery, isFuture } from './futures-query.js';
+import { compareDerivatives, isContinuous, isFuture, matchesDerivative, parseDerivativeQuery, splitGlued, type DerivativeQuery } from './derivative-query.js';
 import { instrumentQueryScores, tokenizeInstrumentText } from './minisearch-scoring.js';
 import { POPULAR_INSTRUMENTS } from './popular-instruments.js';
 
@@ -59,7 +59,7 @@ function preferExchanges(candidates: RankedCandidate[]): void {
 function createSnapshot() {
   const defaults: string[] = [];
   return { index: createIndex(), instruments: new Map<string, Instrument>(), isins: new Map<string, string>(),
-    futures: new Map<string, string[]>(), defaults, termScores: new Map<string, Map<string, number>>(), shortQueries: new Map<string, string[]>(), queries: new Map<string, string[]>(), cachedIds: 0 };
+    derivatives: new Map<string, string[]>(), defaults, termScores: new Map<string, Map<string, number>>(), shortQueries: new Map<string, string[]>(), queries: new Map<string, string[]>(), cachedIds: 0 };
 }
 
 function countPrefixes(tokens: string[], counts: Map<string, number>): void {
@@ -89,21 +89,52 @@ function rankedIds(snapshot: ReturnType<typeof createSnapshot>, raw: string, q: 
     || a.active - b.active || a.rank - b.rank
     || b.score - a.score || a.i.ticker.length - b.i.ticker.length || compareId(a.id, b.id));
   preferExchanges(candidates);
-  return candidates.map(({ id }) => id);
+  return withContinuous(snapshot, candidates.map(({ id }) => id));
 }
 
-/** "nifty 50 fut": what the rest finds, each match replaced by its underlying's futures; futures alone lists the popular ones. */
-function futuresIds(snapshot: ReturnType<typeof createSnapshot>, rest: string): string[] {
-  const base = rest ? rankedIds(snapshot, rest, rest.toLowerCase()) : snapshot.defaults;
+/** Each underlying's continuous futures right after it, as TradingView lists NIFTY1! under NIFTY. */
+function withContinuous(snapshot: ReturnType<typeof createSnapshot>, ids: string[]): string[] {
+  const out = new Set<string>();
+  for (const id of ids) {
+    out.add(id);
+    const i = snapshot.instruments.get(id);
+    if (!i || isFuture(i) || i.type === 'option') continue;
+    for (const contract of snapshot.derivatives.get(id) ?? []) {
+      const c = snapshot.instruments.get(contract);
+      if (!c || !isContinuous(c)) break;
+      out.add(contract);
+    }
+  }
+  return [...out];
+}
+
+/** "nifty 50 fut": what the name finds, each match replaced by its underlying's contracts that fit; no name lists the popular ones. */
+function derivativeIds(snapshot: ReturnType<typeof createSnapshot>, query: DerivativeQuery): string[] {
+  const base = query.text ? rankedIds(snapshot, query.text, query.text.toLowerCase()) : snapshot.defaults;
   const ids = new Set<string>();
+  const fits = (id: string) => { const c = snapshot.instruments.get(id); return c !== undefined && matchesDerivative(c, query); };
   for (const id of base) {
     const i = snapshot.instruments.get(id);
     if (!i) continue;
-    const future = isFuture(i);
-    for (const contract of snapshot.futures.get(future ? String(i.underlying ?? id) : id) ?? []) ids.add(contract);
-    if (future) ids.add(id);
+    const derivative = isFuture(i) || i.type === 'option';
+    for (const contract of snapshot.derivatives.get(derivative ? String(i.underlying ?? id) : id) ?? []) if (fits(contract)) ids.add(contract);
+    if (derivative && fits(id)) ids.add(id);
   }
   return [...ids];
+}
+
+/** Derivative words first; a query that finds nothing is read again with glued and half-typed words split out. */
+function queryIds(snapshot: ReturnType<typeof createSnapshot>, raw: string, q: string): string[] {
+  const asked = parseDerivativeQuery(raw);
+  const found = asked ? derivativeIds(snapshot, asked) : [];
+  if (found.length > 0) return found;
+  const plain = rankedIds(snapshot, raw, q);
+  if (plain.length > 0) return plain;
+  const split = splitGlued(raw);
+  const retry = parseDerivativeQuery(split, true);
+  const again = retry ? derivativeIds(snapshot, retry) : [];
+  if (again.length > 0 || split === raw.trim()) return again;
+  return rankedIds(snapshot, split, split.toLowerCase());
 }
 
 function cachedQuery(snapshot: ReturnType<typeof createSnapshot>, raw: string, q: string): string[] {
@@ -114,8 +145,7 @@ function cachedQuery(snapshot: ReturnType<typeof createSnapshot>, raw: string, q
     snapshot.queries.set(key, cached);
     return cached;
   }
-  const rest = futuresQuery(raw);
-  const ids = rest === null ? rankedIds(snapshot, raw, q) : futuresIds(snapshot, rest);
+  const ids = queryIds(snapshot, raw, q);
   // Bound both retained query count and total ID references, independent of caller limits and filters.
   while (snapshot.queries.size >= 64 || snapshot.cachedIds + ids.length > 100000) {
     const oldest = snapshot.queries.keys().next().value;
@@ -140,7 +170,11 @@ export class MiniSearchIndex implements SearchIndex {
     for (const i of instruments) {
       const id = String(i.id);
       next.instruments.set(id, i);
-      if (isFuture(i) && i.underlying) next.futures.set(String(i.underlying), [...(next.futures.get(String(i.underlying)) ?? []), id]);
+      if ((isFuture(i) || i.type === 'option') && i.underlying) {
+        const family = next.derivatives.get(String(i.underlying)) ?? [];
+        family.push(id);
+        next.derivatives.set(String(i.underlying), family);
+      }
       if (i.isin) next.isins.set(i.isin.toLowerCase(), id);
       const document = { id, ticker: i.ticker, aliases: i.aliases.join(' '), description: i.description };
       next.index.add(document);
@@ -156,10 +190,10 @@ export class MiniSearchIndex implements SearchIndex {
       .sort((a, b) => b[1] - a[1] || compareId(a[0], b[0])).slice(0, 64);
     for (const [term] of common) next.termScores.set(term,
       new Map(next.index.search(term).map(result => [String(result.id), result.score])));
-    for (const [underlying, ids] of next.futures) next.futures.set(underlying, ids.toSorted((a, b) => {
+    for (const [underlying, ids] of next.derivatives) next.derivatives.set(underlying, ids.toSorted((a, b) => {
       const x = next.instruments.get(a);
       const y = next.instruments.get(b);
-      return x && y ? compareFutures(x, y) || compareId(a, b) : compareId(a, b);
+      return x && y ? compareDerivatives(x, y) || compareId(a, b) : compareId(a, b);
     }));
     next.defaults = [...popular, ...[...next.instruments.keys()].filter(id => !popular.includes(id)).sort(compareId)];
     // Broad one-character prefixes are scored once per master, with the same ranking as longer queries.
