@@ -197,3 +197,10 @@ it('shows the continuous futures right after their underlying without asking', a
   expect(search('nifty').slice(0, 3)).toEqual(['NSE:NIFTY', 'NSE:NIFTY1!', 'NSE:NIFTY2!']);
   expect(search('reliance').slice(0, 3)).toEqual(['NSE:RELIANCE', 'NSE:RELIANCE1!', 'NSE:RELIANCE2!']);
 });
+it('reads "niftyfut" as NIFTY futures even when a near name matches loosely, and leaves words like "input" alone', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  index.rebuild([...kite.instruments, instrument('NSE:NIFTYAUTO', { type: 'index' }), instrument('NSE:INPUT')]);
+  expect(search('niftyfut')[0]).toBe('NSE:NIFTY1!');
+  expect(search('nifty25000ce')[0]).toBe('NSE:NIFTY261109C25000');
+  expect(search('input')[0]).toBe('NSE:INPUT');
+});
