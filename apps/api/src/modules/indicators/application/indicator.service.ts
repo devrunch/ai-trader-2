@@ -91,9 +91,11 @@ export class IndicatorService {
       times: times.slice(from), status: page.status, ...(instance.reason === undefined ? {} : { reason: instance.reason }),
       ...(drawings && { drawings }),
       plots: ids.map(id => ({ id, values: shiftByOffset(rows.map(row => row[id] ?? null), offsets[id] ?? 0).slice(from),
-        ...(coloured.includes(id) && { colors: colors.slice(from).map(row => row[id] ?? null) }) })),
+        ...(coloured.includes(id) && { colors: shiftByOffset(colors.map(row => row[id] ?? null), offsets[id] ?? 0).slice(from) }) })),
     };
-    return { result, stream: new IndicatorStream(instance, ids, offsets, { times, rows }, times.at(-1), coloured) };
+    // A live point on an offset plot comes from another bar, whose colour the stream doesn't hold.
+    const live = coloured.filter(id => (offsets[id] ?? 0) === 0);
+    return { result, stream: new IndicatorStream(instance, ids, offsets, { times, rows }, times.at(-1), live) };
   }
 
   /** Found on closed bars only, so a forming bar confirms nothing; lines starting before the returned range are left out. */

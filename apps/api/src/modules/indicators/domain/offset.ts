@@ -1,5 +1,5 @@
 /** TradingView `offset`: a positive value moves the plot right by that many bars, a negative one left. */
-export function shiftByOffset(values: readonly (number | null)[], offset: number): (number | null)[] {
+export function shiftByOffset<T>(values: readonly (T | null)[], offset: number): (T | null)[] {
   if (offset === 0) return [...values];
   return values.map((_, i) => values[i - offset] ?? null);
 }

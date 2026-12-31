@@ -39,3 +39,7 @@ None.
 
 ## Follow-ups
 - A plot with one colour over the loaded history that first changes colour on a live tick keeps the series colour until reload.
+
+## Manager review
+- Fixed: colours were not shifted by a plot's `offset`, so an offset plot showed each bar's colour one bar off. `shiftByOffset` is now generic and shifts colours too. Test: "shifts per-bar colours with the values so each bar keeps its own colour on an offset plot" (RED, then GREEN; 493 indicator specs pass).
+- Live colours are sent only for plots without an offset; on an offset plot a live bar takes the series colour until reload.
