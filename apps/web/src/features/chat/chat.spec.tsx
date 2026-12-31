@@ -69,13 +69,13 @@ async function ask(text: string) {
 it('applies a proposed indicator with the inputs the user edited, once (FR-AG-17)', async () => {
   useIndicatorStore.setState({ items: [] });
   const applied: unknown[] = [];
+  let current = card(); // kept like the real server's, so a read after Apply sees it applied
   server.use(
     http.post('/api/v1/agent/chat', () => sse(proposal(card()))),
-    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(card())),
+    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(current)),
     http.post(`/api/v1/agent/actions/${cardId}/apply`, async ({ request }) => {
-      const body = await request.json() as { action?: { inputs: Record<string, unknown> } };
-      applied.push(body);
-      return HttpResponse.json(card({ state: 'applied', action: { kind: 'add-indicator', indicatorId: 'rsi', inputs: body.action?.inputs ?? { length: 14 } } }));
+      const body = await request.json() as { action?: { inputs: Record<string, unknown> } }; applied.push(body);
+      return HttpResponse.json(current = card({ state: 'applied', action: { kind: 'add-indicator', indicatorId: 'rsi', inputs: body.action?.inputs ?? { length: 14 } } }));
     }),
   );
   render(<Providers><ChatPanel /></Providers>);
@@ -203,7 +203,7 @@ it('shows the shared Pine script\'s inputs and plots, then saves and adds it onl
   let applies = 0;
   server.use(
     http.post('/api/v1/agent/chat', () => sse(proposal(pineCard(ok)))),
-    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(pineCard(ok))),
+    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(applies > 0 ? pineCard(ok, { state: 'applied' }) : pineCard(ok))),
     http.post(`/api/v1/agent/actions/${cardId}/apply`, () => { applies += 1; return HttpResponse.json(pineCard(ok, { state: 'applied' })); }),
   );
   render(<Providers><ChatPanel /></Providers>);
@@ -255,7 +255,7 @@ it('shows a place-order card as PAPER and applies it once', async () => {
   let applies = 0;
   server.use(
     http.post('/api/v1/agent/chat', () => sse(proposal(card({ action: order })))),
-    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(card({ action: order }))),
+    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(applies > 0 ? card({ action: { ...order, clientOrderId: 'agent-1' }, state: 'applied' }) : card({ action: order }))),
     http.post(`/api/v1/agent/actions/${cardId}/apply`, () => { applies += 1; return HttpResponse.json(card({ action: { ...order, clientOrderId: 'agent-1' }, state: 'applied' })); }),
   );
   render(<Providers><ChatPanel /></Providers>);

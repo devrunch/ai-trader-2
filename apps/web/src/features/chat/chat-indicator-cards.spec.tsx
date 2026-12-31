@@ -70,7 +70,7 @@ it('asks before an alert is deleted: a card that applies on the user\'s click', 
   server.use(
     http.post('/api/v1/agent/chat', () => sse([{ type: 'start', messageId: 'a1' }, { type: 'tool-input-available', toolCallId: 't1', toolName: 'deleteAlert', input: {} },
       { type: 'tool-output-available', toolCallId: 't1', output: { ok: true, data: card({ action: removal }) } }, { type: 'finish' }])),
-    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(card({ action: removal }))),
+    http.get(`/api/v1/agent/actions/${cardId}`, () => HttpResponse.json(card({ action: removal, ...(applies > 0 ? { state: 'applied' } : {}) }))),
     http.post(`/api/v1/agent/actions/${cardId}/apply`, () => { applies += 1; return HttpResponse.json(card({ action: removal, state: 'applied' })); }),
   );
   render(<Providers><ChatPanel /></Providers>);

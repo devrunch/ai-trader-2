@@ -55,7 +55,6 @@ Live on Coolify (Novam server) at https://ai-trader.app.outlfy.com; the EC2 box 
 | Alerts | Readiness and the periodic tick reload assume one API instance | With two, the instance not running the minute job reports `user-alerts` down; prod runs one |
 | Alerts | Deferred review minors | Listed in `docs/tasks/ALERTS-1.result.md` and `docs/tasks/ALERTS-3.result.md` |
 | Alerts | Admin-saved system prompt | A prompt saved in Admin before ALERTS-3 doesn't mention the alert tools; update it to name them |
-| Tests | `chat.spec.tsx` Pine apply test flakes under `check:fast` (API and web tests in parallel) | Passes alone in 79 ms against a 4 s wait (2026-12-30), so slowness alone is unlikely: look for a race after Apply (the `pine-scripts` refetch, the indicator-store add) under full `check:code` load |
 
 Removed by owner 2026-11-12:
 - Telegram (FR-NT-2).
