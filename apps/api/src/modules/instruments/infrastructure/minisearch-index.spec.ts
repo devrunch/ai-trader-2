@@ -219,6 +219,22 @@ it('finds BSE index futures and options: "sensex fut", "sensex 81500 ce", "banke
   expect(search('sensex 81500 ce')[0]).toBe('BSE:SENSEX261112C81500');
   expect(search('bankex fut')[0]).toBe('BSE:BANKEX1!');
 });
+it('an exact name beats a popular near match: "goldm" and "goldm fut" find the mini contract, not GOLD', () => {
+  const contract = (id: string, root: string, expiry?: string) => instrument(id, { type: 'commodity', aliases: expiry ? [] : [root],
+    underlying: InstrumentId.parse(`MCX:${root}`), ...(expiry ? { expiry } : {}) });
+  index.rebuild([contract('MCX:GOLD1!', 'GOLD'), contract('MCX:GOLDG2027', 'GOLD', '2027-02-05'),
+    contract('MCX:GOLDM1!', 'GOLDM'), contract('MCX:GOLDMF2027', 'GOLDM', '2027-01-05')]);
+  expect(search('goldm')[0]).toBe('MCX:GOLDM1!');
+  expect(search('goldm fut').slice(0, 2)).toEqual(['MCX:GOLDM1!', 'MCX:GOLDMF2027']);
+  expect(search('gold')[0]).toBe('MCX:GOLD1!');
+});
+it('reads a name typed without its space before longer names that start the same: "nifty50" is NIFTY 50, not NIFTY500', () => {
+  index.rebuild([instrument('NSE:NIFTY', { type: 'index', aliases: ['NIFTY 50'] }), instrument('NSE:NIFTY500', { type: 'index', aliases: ['NIFTY 500'] }),
+    instrument('NSE:NIFTY50VALUE20', { type: 'index', aliases: ['NIFTY50 VALUE 20'] }), instrument('NSE:HDFCBANK', { description: 'HDFC BANK' })]);
+  expect(search('nifty50')[0]).toBe('NSE:NIFTY');
+  expect(search('nifty500')[0]).toBe('NSE:NIFTY500');
+  expect(search('hdfcbank')[0]).toBe('NSE:HDFCBANK');
+});
 it('lists options asked without a strike around the middle strike of each expiry, where at the money sits', () => {
   const nifty = InstrumentId.parse('NSE:NIFTY');
   const strikes = [24000, 24500, 25000, 25500, 26000];

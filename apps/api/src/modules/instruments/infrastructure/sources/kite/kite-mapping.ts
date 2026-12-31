@@ -5,7 +5,7 @@ import type { KiteRow } from './kite-csv.js';
 
 const indexAliases: Readonly<Record<string, string>> = {
   'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY', 'NIFTY FIN SERVICE': 'CNXFINANCE',
-  'NIFTY IT': 'CNXIT', 'INDIA VIX': 'INDIAVIX', SENSEX: 'SENSEX',
+  'NIFTY IT': 'CNXIT', 'INDIA VIX': 'INDIAVIX', SENSEX: 'SENSEX', 'BSE INDEX BANKEX': 'BANKEX',
 };
 const segments = new Set(['NSE', 'BSE', 'INDICES', 'NFO-FUT', 'NFO-OPT', 'BFO-FUT', 'BFO-OPT', 'MCX-FUT', 'MCX-OPT']);
 /** Kite's derivative venues listed under their cash exchange, as TradingView does. */
