@@ -2,7 +2,7 @@ import type { Bar } from '@aitrader/contracts';
 import { PineWorkerError } from '../../domain/pine/pine-errors';
 import { fromPineTimeframe, sessionFor, toCandles, toPineTimeframe } from '../../domain/pine/pine-timeframes';
 import type { CandleSource } from '../../application/ports/candle-source';
-import type { IndicatorInstance, PlotValues, RuntimeContext } from '../../application/ports/indicator-runtime';
+import type { IndicatorInstance, PlotColors, PlotValues, RuntimeContext } from '../../application/ports/indicator-runtime';
 import { failure } from './pine-failure';
 import type { PineWorker } from './pine-pool';
 import type { PlotRow } from './pine-protocol';
@@ -16,6 +16,7 @@ let nextInstance = 1;
 export class PineInstance implements IndicatorInstance {
   readonly latestWins = true;
   reason: string | undefined;
+  colors: readonly PlotColors[] = [];
   private readonly id = nextInstance++;
   private worker: PineWorker | null = null;
   private opened = false;
@@ -56,6 +57,7 @@ export class PineInstance implements IndicatorInstance {
       if (reply.type !== 'rows') throw new Error('Unexpected reply from the Pine worker');
       this.opened = true;
       this.reason = reply.reason;
+      this.colors = reply.colors;
       return reply.rows;
     } catch (error) {
       this.close();
@@ -75,6 +77,7 @@ export class PineInstance implements IndicatorInstance {
     const reply = await worker.request({ type: 'tick', instance: this.id, candle, replace });
     if (reply.type !== 'rows') throw new Error('Unexpected reply from the Pine worker');
     this.reason = reply.reason;
+    this.colors = reply.colors;
     return reply.rows[0] ?? {};
   }
 

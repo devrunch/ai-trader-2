@@ -3,7 +3,7 @@ import { IndicatorSubscribeAckSchema, IndicatorSubscribeSchema, IndicatorUnsubsc
 import type { BarTap, SubscriptionRef } from './live-subscriptions';
 
 type Ack = ReturnType<typeof IndicatorSubscribeAckSchema.parse>;
-interface Point { barTime: number; values: Record<string, number | null> }
+interface Point { barTime: number; values: Record<string, number | null>; colors?: Record<string, string | null> }
 /** The indicator engine: computes the series, then keeps the instance for updates from saved state (FR-IN-5). */
 export interface IndicatorEngine {
   open(request: IndicatorComputeRequest): Promise<{ result: IndicatorResult; stream: { push(bar: Bar): Promise<Point | null>; close(): void } }>;
@@ -103,7 +103,7 @@ export class LiveIndicators implements BarTap {
   private send(entry: Shared, point: Point, seq: number, drawings?: IndicatorResult['drawings']): void {
     for (const a of entry.attachments) {
       this.emit(a.socketId, 'indicator', LiveIndicatorSchema.parse({ subscriptionId: a.subscriptionId, instanceId: a.instanceId,
-        barTime: point.barTime, values: point.values, seq, ...(drawings && { drawings }) }));
+        barTime: point.barTime, values: point.values, seq, ...(point.colors && { colors: point.colors }), ...(drawings && { drawings }) }));
     }
   }
 
@@ -179,5 +179,7 @@ function apply(result: IndicatorResult, point: Point): void {
   for (const plot of result.plots) {
     const value = point.values[plot.id] ?? null;
     if (append) plot.values.push(value); else plot.values[plot.values.length - 1] = value;
+    const color = point.colors?.[plot.id] ?? null;
+    if (append) plot.colors?.push(color); else if (plot.colors) plot.colors[plot.colors.length - 1] = color;
   }
 }

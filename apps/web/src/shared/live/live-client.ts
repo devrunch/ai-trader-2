@@ -15,7 +15,7 @@ export interface SocketLike {
 }
 export interface SeriesHandlers { onReset(bars: Bar[]): void; onUpdate(bar: Bar): void; onStatus(status: DataStatus): void }
 /** Live indicator values for one chart indicator: the full series on (re)subscribe, then one point per tick. */
-export interface IndicatorHandlers { onReset(result: IndicatorResult): void; onUpdate(point: Pick<IndicatorUpdate, 'barTime' | 'values' | 'drawings'>): void; onError(message: string): void }
+export interface IndicatorHandlers { onReset(result: IndicatorResult): void; onUpdate(point: Pick<IndicatorUpdate, 'barTime' | 'values' | 'colors' | 'drawings'>): void; onError(message: string): void }
 interface IndicatorWatch { spec: IndicatorSpec; handlers: IndicatorHandlers; label: string | undefined }
 export interface LiveClientDeps {
   socket: SocketLike;

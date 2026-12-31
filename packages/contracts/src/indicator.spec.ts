@@ -79,3 +79,25 @@ describe('indicator source references', () => {
     expect(isSourceRef('close')).toBe(false);
   });
 });
+
+// FR-IN-10: per-bar plot colours, as CSS colour strings only.
+describe('indicator plot colours', () => {
+  const result = (colors: unknown) => ({ instrumentId: 'NSE:X', resolvedId: 'NSE:X', interval: '5', ref: 'pine:0123456789ab@1', inputs: {},
+    times: [1, 2], plots: [{ id: 'd', values: [1, 2], colors }], status: { state: 'ok' } });
+  const update = (color: unknown) => ({ instanceId: 'i1', barTime: 1, values: { d: 1 }, colors: { d: color }, seq: 1 });
+
+  it('accepts hex, rgb and rgba colours and null', () => {
+    for (const color of ['#26A69A', '#26A69AB3', 'rgb(1, 2, 3)', 'rgba(1, 2, 3, 0.6)', null]) {
+      expect(IndicatorResultSchema.safeParse(result([color, color])).success).toBe(true);
+      expect(IndicatorUpdateSchema.safeParse(update(color)).success).toBe(true);
+    }
+  });
+
+  it('rejects any other string, and a list that does not match the bars', () => {
+    for (const color of ['red', '#fff', 'url(x)', 'rgba(1, 2, 3)', 'rgb(1, 2, 3);x']) {
+      expect(IndicatorResultSchema.safeParse(result([color, color])).success).toBe(false);
+      expect(IndicatorUpdateSchema.safeParse(update(color)).success).toBe(false);
+    }
+    expect(IndicatorResultSchema.safeParse(result(['#000000'])).success).toBe(false);
+  });
+});

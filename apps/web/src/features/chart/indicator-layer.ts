@@ -54,7 +54,7 @@ export class IndicatorLayer {
   }
 
   /** One live point for one indicator (FR-IN-5): straight to its series, never through React. */
-  update(key: string, point: Pick<IndicatorUpdate, 'barTime' | 'values' | 'drawings'>): void {
+  update(key: string, point: Pick<IndicatorUpdate, 'barTime' | 'values' | 'colors' | 'drawings'>): void {
     const entry = this.painted.find(e => e.item.key === key);
     if (!entry) return;
     // A live set is the whole set for its range: it replaces the lines, and `[]` clears them.
@@ -71,13 +71,13 @@ export class IndicatorLayer {
       if (last && time < last.time) return;
       const replaced = last?.time === time;
       const before = replaced ? data.at(-2) : last;
-      const next: LinePoint = value === null || value === undefined ? { time } : { time, value };
+      const next = linePoint(time, value, point.colors?.[plot.id]);
       const wasNull = replaced ? !('value' in last) : undefined;
       const isNull = !('value' in next);
       const shapeChanged = isNull ? wasNull !== true && (replaced || last !== undefined) : wasNull === true;
       if (replaced) data[data.length - 1] = next; else data.push(next);
       // A change in where the nulls fall moves the invisible bridge to another, older point, which only a full repaint can reach.
-      if (shapeChanged && BREAKS_ON_NULL.has(plot.kind)) series.setData(bridged(data, plot.kind));
+      if (shapeChanged && BREAKS_ON_NULL.has(plot.kind)) this.send(entry, i);
       else series.update(this.tinted(entry.item, plot, [...(before ? [before] : []), next]).at(-1) ?? next);
     });
   }
@@ -139,7 +139,7 @@ export class IndicatorLayer {
     entry.item.definition.plots.forEach((plot, i) => {
       entry.series[i]?.applyStyle(this.seriesStyle(entry.item, plot.id));
       // Picking a colour of one's own turns the per-bar colours off, and resetting turns them on.
-      if (plot.colorBy) this.send(entry, i);
+      if (plot.colorBy || entry.data[i]?.some(point => 'color' in point)) this.send(entry, i);
     });
     this.setLevels(entry);
   }
@@ -150,11 +150,15 @@ export class IndicatorLayer {
     entry.series[p]?.setData(bridged(this.tinted(entry.item, plot, this.visible(entry.data[p] ?? [])), plot.kind));
   }
 
-  /** Per-bar colours while the plot keeps its built-in colour; each bar compares with the one before, and a gap starts afresh. */
+  /**
+   * Per-bar colours while the plot keeps its definition's colour: a script's own are already on the points; a built-in's
+   * compare each bar with the one before, and a gap starts afresh.
+   */
   private tinted(item: Painted, plot: IndicatorPlotDef, data: LinePoint[]): LinePoint[] {
     const { colorBy } = plot;
     const chosen = (item.style ?? defaultStyle(item.definition)).plots[plot.id]?.color;
-    if (!colorBy || (chosen !== undefined && chosen !== plot.color)) return data;
+    if (chosen !== undefined && chosen !== plot.color) return data.map(point => 'color' in point ? linePoint(point.time, point.value) : point);
+    if (!colorBy) return data;
     let previous: number | undefined;
     return data.map(point => {
       if (!('value' in point)) { previous = undefined; return point; }
@@ -214,10 +218,14 @@ function barTone(colorBy: NonNullable<IndicatorPlotDef['colorBy']>, value: numbe
 
 function points(result: IndicatorResult, plotId: string | undefined): LinePoint[] {
   const values = result.plots.find(plot => plot.id === plotId)?.values ?? [];
-  return result.times.map((time, i) => {
-    const value = values[i];
-    return value === null || value === undefined ? { time: time / 1000 } : { time: time / 1000, value };
-  });
+  const colors = result.plots.find(plot => plot.id === plotId)?.colors;
+  return result.times.map((time, i) => linePoint(time / 1000, values[i], colors?.[i]));
+}
+
+/** A gap carries no value or colour; a `null` colour leaves the point to the series. */
+function linePoint(time: number, value: number | null | undefined, color?: string | null): LinePoint {
+  if (value === null || value === undefined) return { time };
+  return typeof color === 'string' ? { time, value, color } : { time, value };
 }
 
 /**

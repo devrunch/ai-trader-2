@@ -299,3 +299,53 @@ describe('IndicatorLayer drawings', () => {
     expect(created[0]?.series.update).toHaveBeenLastCalledWith({ time: 180, value: 1.5, color: 'css(hist-up-faded)' });
   });
 });
+
+// FR-IN-10: a Pine script's own bar colours, until the user picks one.
+describe('IndicatorLayer script colours', () => {
+  const scripted = (kind: 'line' | 'histogram', values: (number | null)[], colors: (string | null)[]) => {
+    const base = definition('pine', false, ['d']);
+    return { key: 'p', definition: { ...base, plots: base.plots.map(plot => ({ ...plot, kind })) },
+      result: { ...result({}), times: values.map((_, i) => (i + 1) * 60_000), plots: [{ id: 'd', values, colors }] } };
+  };
+  const paint = (item: ReturnType<typeof scripted>) => {
+    const { chart, created } = fakeChart();
+    const layer = new IndicatorLayer(chart, token => `css(${token})`, tone => tone);
+    layer.set([item]);
+    return { layer, created };
+  };
+
+  it('paints each point with its bar colour and leaves a null to the series colour', () => {
+    const { created } = paint(scripted('histogram', [1, -1, 2], ['#00ff00', '#ff0000', null]));
+    expect(created[0]?.series.setData).toHaveBeenCalledWith([
+      { time: 60, value: 1, color: '#00ff00' }, { time: 120, value: -1, color: '#ff0000' }, { time: 180, value: 2 }]);
+  });
+
+  it('paints one colour once the user picks their own, and restores the script\'s on reset', () => {
+    const item = scripted('histogram', [1, -1], ['#00ff00', '#ff0000']);
+    const { layer, created } = paint(item);
+    const base = defaultStyle(item.definition);
+    const own = { ...base, plots: Object.fromEntries(Object.entries(base.plots).map(([id, plot]) => [id, { ...plot, color: '#123456' }])) };
+    layer.set([{ ...item, style: own }]);
+    expect(created[0]?.series.setData).toHaveBeenLastCalledWith([{ time: 60, value: 1 }, { time: 120, value: -1 }]);
+    layer.update('p', { barTime: 180_000, values: { d: 2 }, colors: { d: '#00ff00' } });
+    expect(created[0]?.series.update).toHaveBeenLastCalledWith({ time: 180, value: 2 });
+    layer.set([{ ...item, style: base }]);
+    expect(created[0]?.series.setData).toHaveBeenLastCalledWith([
+      { time: 60, value: 1, color: '#00ff00' }, { time: 120, value: -1, color: '#ff0000' }, { time: 180, value: 2, color: '#00ff00' }]);
+  });
+
+  it('colours a live point from the update', () => {
+    const { layer, created } = paint(scripted('histogram', [1], ['#00ff00']));
+    layer.update('p', { barTime: 120_000, values: { d: -1 }, colors: { d: '#ff0000' } });
+    expect(created[0]?.series.update).toHaveBeenLastCalledWith({ time: 120, value: -1, color: '#ff0000' });
+  });
+
+  it('keeps the bridge over a gap transparent, also when a live null arrives', () => {
+    const { layer, created } = paint(scripted('line', [1, 2, null, 3], ['#00ff00', '#00ff00', null, '#ff0000']));
+    expect(created[0]?.series.setData).toHaveBeenLastCalledWith([
+      { time: 60, value: 1, color: '#00ff00' }, { time: 120, value: 2, color: 'transparent' }, { time: 180 }, { time: 240, value: 3, color: '#ff0000' }]);
+    layer.update('p', { barTime: 300_000, values: { d: null }, colors: { d: null } });
+    expect(created[0]?.series.setData).toHaveBeenLastCalledWith([
+      { time: 60, value: 1, color: '#00ff00' }, { time: 120, value: 2, color: 'transparent' }, { time: 180 }, { time: 240, value: 3, color: 'transparent' }, { time: 300 }]);
+  });
+});

@@ -98,7 +98,13 @@ export const IndicatorComputeRequestSchema = z.strictObject({
 });
 export type IndicatorComputeRequest = z.infer<typeof IndicatorComputeRequestSchema>;
 
-export const IndicatorPlotSeriesSchema = z.strictObject({ id: z.string(), values: z.array(z.number().nullable()) });
+/** `#rrggbb`, `#rrggbbaa`, `rgb(r, g, b)` or `rgba(r, g, b, a)`. */
+export const PLOT_COLOR_PATTERN = /^(#[\da-f]{6}([\da-f]{2})?|rgb\(\s*\d{1,3}(\s*,\s*\d{1,3}){2}\s*\)|rgba\(\s*\d{1,3}(\s*,\s*\d{1,3}){2}\s*,\s*(0?\.\d+|0|1(\.0+)?)\s*\))$/i;
+export const PlotColorSchema = z.string().regex(PLOT_COLOR_PATTERN).nullable();
+
+export const IndicatorPlotSeriesSchema = z.strictObject({ id: z.string(), values: z.array(z.number().nullable()),
+  /** One per value, only when a script colours the plot's bars differently; `null` keeps the plot's colour. */
+  colors: z.array(PlotColorSchema).optional() });
 export type IndicatorPlotSeries = z.infer<typeof IndicatorPlotSeriesSchema>;
 
 /** Columnar: `plots[i].values[j]` belongs to `times[j]`; `null` where Pine has `na`. */
@@ -109,11 +115,14 @@ export const IndicatorResultSchema = z.strictObject({
   drawings: z.array(IndicatorDrawingSchema).optional(),
   /** Why some values are `na` beyond warm-up, for example no data for a `request.security` symbol (E27). */
   reason: z.string().max(300).optional(),
-}).refine(result => result.plots.every(plot => plot.values.length === result.times.length), { message: 'One value per bar time', path: ['plots'] });
+}).refine(result => result.plots.every(plot => plot.values.length === result.times.length && (plot.colors?.length ?? result.times.length) === result.times.length),
+  { message: 'One value and colour per bar time', path: ['plots'] });
 export type IndicatorResult = z.infer<typeof IndicatorResultSchema>;
 
 export const IndicatorUpdateSchema = z.strictObject({
   instanceId: z.string().min(1).max(100), barTime: z.number().int(), values: z.record(z.string(), z.number().nullable()), seq: z.number().int().nonnegative(),
+  /** For the plots the first load sent `colors` for. */
+  colors: z.record(z.string(), PlotColorSchema).optional(),
   /** Sent after a bar closes: the full set over the same range as the first load. Replace the held lines, never append; `[]` clears them, absent keeps them. */
   drawings: z.array(IndicatorDrawingSchema).optional(),
 });

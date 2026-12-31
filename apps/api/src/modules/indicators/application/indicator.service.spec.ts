@@ -66,6 +66,24 @@ describe('IndicatorService.compute (FR-IN-31)', () => {
     expect(result.plots[0]?.values).toEqual([32, 34, 36]);
   });
 
+  it('shifts per-bar colours with the values so each bar keeps its own colour on an offset plot', async () => {
+    const colour = (b: Bar) => (b.close % 2 === 0 ? '#000000' : '#ffffff');
+    const runtime: IndicatorRuntime = { name: 'colouring', supports: () => true, create: program => {
+      const plots = program.kind === 'builtin' ? program.builtin.definition.plots.map(p => p.id) : ['plot0'];
+      let colors: Record<string, string | null>[] = [];
+      return {
+        seed: bars => { colors = bars.map(b => Object.fromEntries(plots.map(id => [id, colour(b)]))); return Promise.resolve(bars.map(b => Object.fromEntries(plots.map(id => [id, b.close])))); },
+        update: b => Promise.resolve(Object.fromEntries(plots.map(id => [id, b.close]))),
+        get colors() { return colors; },
+        close: () => undefined,
+      };
+    } };
+    const { service } = setup([runtime]);
+    const result = await service.compute(request(sma({ length: 3, offset: 1 }), 3));
+    expect(result.plots[0]?.values).toEqual([17, 18, 19]);
+    expect(result.plots[0]?.colors).toEqual(['#ffffff', '#000000', '#ffffff']);
+  });
+
   it('passes the bars status through and returns empty series when there are no bars', async () => {
     const { service } = setup(undefined, { bars: [], status: { state: 'stale', reason: 'MARKET_CLOSED' } });
     const result = await service.compute(request(sma()));

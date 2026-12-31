@@ -5,6 +5,9 @@ import type { ResolvedInputs } from '../../domain/inputs';
 /** One row per bar: plot id → value, `null` where Pine has `na`. */
 export type PlotValues = Readonly<Record<string, number | null>>;
 
+/** Plot id → the bar's own colour, `null` where the script gives none. */
+export type PlotColors = Readonly<Record<string, string | null>>;
+
 export type IndicatorProgram =
   | { kind: 'builtin'; builtin: Builtin; inputs: ResolvedInputs }
   | { kind: 'pine'; source: string; inputs: ResolvedInputs };
@@ -16,6 +19,8 @@ export interface IndicatorInstance {
   readonly latestWins?: boolean | undefined;
   /** Why some values are `na` beyond warm-up, for example no data for a `request.security` symbol (E27). */
   readonly reason?: string | undefined;
+  /** Colours of the rows the last `seed` or `update` returned, in the same order; absent for runtimes that set none. */
+  readonly colors?: readonly PlotColors[] | undefined;
   /** Feeds history oldest first and returns one row per bar. */
   seed(bars: readonly Bar[]): Promise<PlotValues[]>;
   /** Adds a newer bar, or with `replace` recomputes the last one, from saved state (FR-IN-6). */
