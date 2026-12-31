@@ -2,7 +2,7 @@ import MiniSearch from 'minisearch';
 import type { InstrumentSummary } from '@aitrader/contracts';
 import { InstrumentId, type Instrument } from '../domain/index.js';
 import type { SearchIndex, SearchOptions } from '../application/ports/search-index.js';
-import { compareDerivatives, isContinuous, isFuture, matchesDerivative, parseDerivativeQuery, splitGlued, type DerivativeQuery } from './derivative-query.js';
+import { asksGlued, compareDerivatives, isContinuous, isFuture, matchesDerivative, parseDerivativeQuery, splitGlued, type DerivativeQuery } from './derivative-query.js';
 import { instrumentQueryScores, tokenizeInstrumentText } from './minisearch-scoring.js';
 import { POPULAR_INSTRUMENTS } from './popular-instruments.js';
 
@@ -125,7 +125,7 @@ function derivativeIds(snapshot: ReturnType<typeof createSnapshot>, query: Deriv
 
 /** Derivative words first; a query that finds nothing is read again with glued and half-typed words split out. */
 function queryIds(snapshot: ReturnType<typeof createSnapshot>, raw: string, q: string): string[] {
-  const asked = parseDerivativeQuery(raw);
+  const asked = parseDerivativeQuery(raw) ?? (asksGlued(raw) ? parseDerivativeQuery(splitGlued(raw)) : null);
   const found = asked ? derivativeIds(snapshot, asked) : [];
   if (found.length > 0) return found;
   const plain = rankedIds(snapshot, raw, q);

@@ -32,6 +32,12 @@ export function splitGlued(raw: string): string {
   }).join(' ');
 }
 
+/** Glued words that clearly ask for a contract ("niftyfut", "25000ce"), read before the plain search so a near name can't win. Never "input". */
+export function asksGlued(raw: string): boolean {
+  return raw.trim().split(/\s+/).some(word => /\d[a-z]/i.test(word)
+    || FUTURES.some(w => word.toLowerCase().endsWith(w) && word.length > w.length));
+}
+
 /**
  * The query's derivative words, or null when it has none. `loose` (a retry after nothing matched) also reads a half-typed
  * last word ("nifty fu") and a bare number as a strike ("nifty 25000").

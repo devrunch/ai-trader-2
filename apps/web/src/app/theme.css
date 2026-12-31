@@ -46,11 +46,6 @@
   --ind-green: #089981;
   --ind-gray: #787b86;
   --ind-yellow: #e0a800;
-  /* MACD and AO histogram bars, TradingView's four tones. */
-  --ind-hist-up: #26a69a;
-  --ind-hist-up-faded: #b2dfdb;
-  --ind-hist-down: #ff5252;
-  --ind-hist-down-faded: #ffcdd2;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
