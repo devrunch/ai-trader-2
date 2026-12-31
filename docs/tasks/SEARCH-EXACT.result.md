@@ -22,4 +22,5 @@ Found by the live search battery after the SEARCH-PROOF deploy (mybkwuc7, 31 Dec
 - Changing the BANKEX index id: the next refresh drops `BSE:BSEINDEXBANKEX`. A saved chart or watchlist on the old id would stop resolving. That id was unreachable from futures and unlikely to be in use.
 
 ## Follow-ups
+- A manual `instruments-refresh` on mybkwuc7 logged `slow instrument refresh step` (kite, apply, 29.7 s). In the same seconds `/api/v1/desk/runs` failed with `Command timed out` (500), and searches took 1.3–1.6 s. The apply step likely blocks the event loop long enough for Redis commands to time out. The BFO options added rows. Same window at the 07:00 IST run. Fix: apply in yielding chunks, or rebuild the index off the request path.
 - `NSE:CNXFINANCE` (NIFTY FIN SERVICE) and the NIFTY MID SELECT index have the same split from their futures roots (FINNIFTY, MIDCPNIFTY). Their futures already carry the index name as an alias. Renaming the index ids is a separate call because charts may use them.
