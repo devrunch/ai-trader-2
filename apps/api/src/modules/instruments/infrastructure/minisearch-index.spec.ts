@@ -139,3 +139,61 @@ it('exchange preference preserves other tickers relevance and prefers US listing
   index.rebuild([instrument('NSE:COPPER', { type: 'stock' }), instrument('MCX:COPPER', { type: 'commodity' })]);
   expect(search('copper').slice(0, 2)).toEqual(['MCX:COPPER', 'NSE:COPPER']);
 });
+// FR-SY-6: traders type "fut" or "futures" after the name, as on their broker's search.
+it('finds an index\'s futures for "nifty 50 fut", the continuous ones first, then each month by expiry', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  index.rebuild(kite.instruments);
+  const nifty = ['NSE:NIFTY1!', 'NSE:NIFTY2!', 'NSE:NIFTYX2026', 'NSE:NIFTYZ2026', 'NSE:NIFTYF2027'];
+  for (const q of ['nifty 50 fut', 'NIFTY FUT', 'nifty futures', 'nifty future', 'fut nifty']) expect(search(q).slice(0, 5)).toEqual(nifty);
+  expect(search('bank nifty fut').slice(0, 2)).toEqual(['NSE:BANKNIFTY1!', 'NSE:BANKNIFTY2!']);
+  expect(search('banknifty fut').slice(0, 2)).toEqual(['NSE:BANKNIFTY1!', 'NSE:BANKNIFTY2!']);
+});
+it('finds commodity futures for "gold fut" and leaves out spot gold and options', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  const metals = await new DerivSource().fetch(signal());
+  index.rebuild([...metals.instruments, ...kite.instruments]);
+  const gold = search('gold fut');
+  expect(gold.slice(0, 2)).toEqual(['MCX:GOLD1!', 'MCX:GOLD2!']);
+  expect(gold).not.toContain('OANDA:XAUUSD');
+  expect(search('nifty fut').every(id => id.endsWith('!') || /[FGHJKMNQUVXZ]\d{4}$/.test(id))).toBe(true);
+});
+it('lists continuous futures for "fut" alone, and leaves other searches as they were', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  index.rebuild(kite.instruments);
+  expect(search('fut').slice(0, 2)).toEqual(['NSE:NIFTY1!', 'NSE:NIFTY2!']);
+  expect(search('nifty 50')[0]).toBe('NSE:NIFTY');
+});
+// FR-SY-6: search the way traders type, for every underlying.
+const kiteIndex = async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  index.rebuild(kite.instruments);
+};
+it('finds options by strike and call or put: "nifty 25000 ce", "reliance 1320 put", "gold 166000 call"', async () => {
+  await kiteIndex();
+  for (const q of ['nifty 25000 ce', 'NIFTY 25000 CE', 'nifty 25000 call', 'nifty 25000ce', 'nifty25000ce']) expect(search(q)[0]).toBe('NSE:NIFTY261109C25000');
+  expect(search('nifty 25000 pe')[0]).toBe('NSE:NIFTY261109P25000');
+  expect(search('nifty 25000').slice(0, 2)).toEqual(['NSE:NIFTY261109C25000', 'NSE:NIFTY261109P25000']);
+  expect(search('reliance 1320 put')[0]).toBe('NSE:RELIANCE261123P1320');
+  expect(search('gold 166000 call')[0]).toBe('MCX:GOLD261127C166000');
+  expect(search('nifty ce').slice(0, 3)).toEqual(['NSE:NIFTY261109C25000', 'NSE:NIFTY261109C25050', 'NSE:NIFTY261109C25100']);
+});
+it('finds a month\'s contracts: "nifty dec fut", "nifty jan", "nifty jan 2027 fut"', async () => {
+  await kiteIndex();
+  expect(search('nifty dec fut').slice(0, 2)).toEqual(['NSE:NIFTYZ2026', 'NSE:BANKNIFTYZ2026']);
+  expect(search('nifty jan')[0]).toBe('NSE:NIFTYF2027');
+  expect(search('nifty jan 2027 fut')[0]).toBe('NSE:NIFTYF2027');
+  expect(search('nifty jan 2026 fut')).toEqual([]);
+  expect(search('nifty december fut')[0]).toBe('NSE:NIFTYZ2026');
+});
+it('reads words typed together or half typed: "nifty50", "niftyfut", "nifty fu"', async () => {
+  await kiteIndex();
+  expect(search('nifty50')[0]).toBe('NSE:NIFTY');
+  expect(search('niftyfut')[0]).toBe('NSE:NIFTY1!');
+  expect(search('nifty fu')[0]).toBe('NSE:NIFTY1!');
+  expect(search('banknifty fut')[0]).toBe('NSE:BANKNIFTY1!');
+});
+it('shows the continuous futures right after their underlying without asking', async () => {
+  await kiteIndex();
+  expect(search('nifty').slice(0, 3)).toEqual(['NSE:NIFTY', 'NSE:NIFTY1!', 'NSE:NIFTY2!']);
+  expect(search('reliance').slice(0, 3)).toEqual(['NSE:RELIANCE', 'NSE:RELIANCE1!', 'NSE:RELIANCE2!']);
+});
