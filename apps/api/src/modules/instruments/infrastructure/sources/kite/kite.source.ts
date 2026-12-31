@@ -25,7 +25,7 @@ export class KiteSource implements InstrumentSource {
 
   fetch(signal: AbortSignal): Promise<SourceSnapshot> {
     return this.runtime.run(async () => {
-      const listings = await Promise.all(['NSE', 'BSE', 'MCX', 'NFO'].map(async (exchange) =>
+      const listings = await Promise.all(['NSE', 'BSE', 'MCX', 'NFO', 'BFO'].map(async (exchange) =>
         parseKiteCsv(await this.fetchText(`https://api.kite.trade/instruments/${exchange}`, signal))));
       const { instruments, mappings, skipped } = mapKiteRows(listings.flat(), kolkataDate(this.clock));
       this.logger.log({ skipped });

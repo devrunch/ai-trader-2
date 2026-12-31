@@ -7,7 +7,14 @@ const indexAliases: Readonly<Record<string, string>> = {
   'NIFTY 50': 'NIFTY', 'NIFTY BANK': 'BANKNIFTY', 'NIFTY FIN SERVICE': 'CNXFINANCE',
   'NIFTY IT': 'CNXIT', 'INDIA VIX': 'INDIAVIX', SENSEX: 'SENSEX',
 };
-const segments = new Set(['NSE', 'BSE', 'INDICES', 'NFO-FUT', 'NFO-OPT', 'MCX-FUT', 'MCX-OPT']);
+const segments = new Set(['NSE', 'BSE', 'INDICES', 'NFO-FUT', 'NFO-OPT', 'BFO-FUT', 'BFO-OPT', 'MCX-FUT', 'MCX-OPT']);
+/** Kite's derivative venues listed under their cash exchange, as TradingView does. */
+const CASH_EXCHANGE: Readonly<Record<string, string>> = { NFO: 'NSE', BFO: 'BSE' };
+/** Index futures roots whose index goes by another name, so "nifty fin service fut" finds FINNIFTY. */
+const INDEX_NAMES: Readonly<Record<string, string>> = {
+  NIFTY: 'NIFTY 50', BANKNIFTY: 'NIFTY BANK', FINNIFTY: 'NIFTY FIN SERVICE', MIDCPNIFTY: 'NIFTY MID SELECT', NIFTYNXT50: 'NIFTY NEXT 50',
+};
+const indexName = (root: string): string[] => { const name = INDEX_NAMES[root]; return name ? [name] : []; };
 const types = new Set(['EQ', 'FUT', 'CE', 'PE']);
 const rootTicker = (name: string) => indexAliases[name] ?? name.replaceAll(' ', '');
 
@@ -17,7 +24,7 @@ function providerMapping(row: KiteRow, id: string): ProviderMapping {
 }
 
 function identity(row: KiteRow): { exchange: string; ticker: string } {
-  const exchange = row.exchange === 'NFO' ? 'NSE' : row.exchange;
+  const exchange = CASH_EXCHANGE[row.exchange] ?? row.exchange;
   if (row.segment === 'INDICES') return { exchange, ticker: rootTicker(row.name) };
   if (row.instrument_type === 'EQ') return { exchange, ticker: row.tradingsymbol };
   const root = rootTicker(row.name);
@@ -42,7 +49,7 @@ function mapRow(row: KiteRow, today: string): Instrument | null {
     minmov: 1, pricescale: index ? 100 : Math.round(1 / row.tick_size), lotSize: row.lot_size || 1,
     hasIntraday: true, volumeType: index ? 'none' : 'real',
     status: derivative && row.expiry < today ? 'expired' : 'active',
-    aliases: index ? row.name === ticker ? [] : [row.name] : derivative ? [row.tradingsymbol] : [],
+    aliases: index ? row.name === ticker ? [] : [row.name] : option ? [row.tradingsymbol] : derivative ? [row.tradingsymbol, ...indexName(rootTicker(row.name))] : [],
     ...(derivative ? { expiry: row.expiry, underlying: InstrumentId.parse(`${exchange}:${rootTicker(row.name)}`) } : {}),
     ...(option ? { strike: row.strike, optionType: row.instrument_type === 'CE' ? 'CE' : 'PE' } : {}),
   };
@@ -57,7 +64,7 @@ function addContinuous(snapshot: SourceSnapshot, roots: Map<string, Instrument>)
       const id = InstrumentId.parse(`${dated.exchange}:${ticker}`);
       const fields = { ...dated };
       delete fields.expiry;
-      snapshot.instruments.push({ ...fields, id, ticker, status: 'active', aliases: dated.exchange === 'MCX' ? [root.ticker] : [], description: `${root.ticker} continuous (${rank === 1 ? 'front' : 'next'} month)` });
+      snapshot.instruments.push({ ...fields, id, ticker, status: 'active', aliases: dated.exchange === 'MCX' ? [root.ticker] : indexName(root.ticker), description: `${root.ticker} continuous (${rank === 1 ? 'front' : 'next'} month)` });
       snapshot.mappings.push({ id: id.toString(), provider: 'kite', providerSymbol: `continuous:${rootId}:${String(rank)}` });
     }
   }

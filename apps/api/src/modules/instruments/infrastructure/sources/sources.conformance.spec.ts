@@ -27,12 +27,12 @@ describe.each([new KiteSource(fixtureText, clock, silentSourceLogger), new Deriv
     }
   });
 });
-it('FR-MD-1 kite source fetches the four exchanges with X-Kite-Version 3', async () => {
+it('FR-MD-1 kite source fetches the five exchanges, BSE derivatives (BFO) included, with X-Kite-Version 3', async () => {
   const network = vi.fn(async (url: string, ...options: [RequestInit?]) => { expect(options).toHaveLength(1); return new Response(await fixtureText(url)); });
   vi.stubGlobal('fetch', network);
   await new KiteSource(undefined, clock, silentSourceLogger).fetch(signal());
   expect(typeof INSTRUMENT_SOURCES).toBe('symbol');
-  expect(network.mock.calls.map(([url]) => url).sort()).toEqual(['BSE', 'MCX', 'NFO', 'NSE'].map((exchange) => `https://api.kite.trade/instruments/${exchange}`));
+  expect(network.mock.calls.map(([url]) => url).sort()).toEqual(['BFO', 'BSE', 'MCX', 'NFO', 'NSE'].map((exchange) => `https://api.kite.trade/instruments/${exchange}`));
   for (const call of network.mock.calls) {
     expect(call[1]?.headers).toEqual({ 'X-Kite-Version': '3' });
     expect(call[1]?.signal).toBeInstanceOf(AbortSignal);

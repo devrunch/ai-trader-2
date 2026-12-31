@@ -3,7 +3,7 @@ import { parseKiteCsv } from './kite/kite-csv.js';
 import { mapKiteRows } from './kite/kite-mapping.js';
 import { fixture } from './source-fixtures.spec-helper.js';
 
-const rows = ['nse', 'bse', 'nfo', 'mcx'].flatMap((exchange) => parseKiteCsv(fixture('kite', `${required(exchange)}.csv`)));
+const rows = ['nse', 'bse', 'nfo', 'mcx', 'bfo'].flatMap((exchange) => parseKiteCsv(fixture('kite', `${required(exchange)}.csv`)));
 function required<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('Missing fixture value');
   return value;
@@ -31,7 +31,7 @@ describe('FR-SY-1/2/3/5, R-11 Kite mapping', () => {
     expect(mapKiteRows([{ ...row, name: 'NIFTY S&P', tradingsymbol: 'NIFTY S&P' }], '2026-11-09').instruments[0]?.ticker).toBe('NIFTYS&P');
   });
   it('maps NFO futures with month codes', () => {
-    expect(instrument('NSE:NIFTYX2026')).toMatchObject({ type: 'futures', expiry: '2026-11-23', aliases: ['NIFTY26NOVFUT'] });
+    expect(instrument('NSE:NIFTYX2026')).toMatchObject({ type: 'futures', expiry: '2026-11-23', aliases: ['NIFTY26NOVFUT', 'NIFTY 50'] });
     expect(instrument('NSE:NIFTYX2026')?.underlying?.toString()).toBe('NSE:NIFTY');
   });
   it('maps NFO options with strike, expiry, type and underlying', () => {
@@ -67,5 +67,25 @@ describe('FR-SY-1/2/3/5, R-11 Kite mapping', () => {
     const header = required(fixture('kite', 'nse.csv').split('\n')[0]);
     const csv = `${header}\r\n1,2,TEST,"A, B ""Ltd""\nCompany",0,,0,0.05,1,EQ,NSE,NSE\r\n`;
     expect(parseKiteCsv(csv)[0]?.name).toBe('A, B "Ltd"\nCompany');
+  });
+});
+
+describe('FR-SY-6 Kite derivatives traders search for', () => {
+  it('maps BSE derivatives (BFO) to BSE ids with a continuous SENSEX1!', () => {
+    expect(instrument('BSE:SENSEXX2026')).toMatchObject({ type: 'futures', expiry: '2026-11-27', aliases: ['SENSEX26NOVFUT'] });
+    expect(String(instrument('BSE:SENSEXX2026')?.underlying)).toBe('BSE:SENSEX');
+    expect(instrument('BSE:SENSEX261112C81500')).toMatchObject({ type: 'option', strike: 81500, optionType: 'CE' });
+    expect(instrument('BSE:SENSEX1!')?.description).toBe('SENSEX continuous (front month)');
+    expect(mapped().mappings.find(m => m.id === 'BSE:SENSEXX2026')?.providerSymbol).toBe('BFO:SENSEX26NOVFUT');
+  });
+  it('names index futures after their index, so "nifty fin service" reaches FINNIFTY', () => {
+    const finnifty = { ...required(rows.find(row => row.tradingsymbol === 'NIFTY26NOVFUT')), tradingsymbol: 'FINNIFTY26NOVFUT', name: 'FINNIFTY' };
+    const snapshot = mapKiteRows([...rows, finnifty], '2026-11-09');
+    const find = (id: string) => snapshot.instruments.find(entry => entry.id.toString() === id);
+    expect(find('NSE:FINNIFTYX2026')?.aliases).toEqual(['FINNIFTY26NOVFUT', 'NIFTY FIN SERVICE']);
+    expect(find('NSE:FINNIFTY1!')?.aliases).toEqual(['NIFTY FIN SERVICE']);
+    expect(find('NSE:NIFTYX2026')?.aliases).toEqual(['NIFTY26NOVFUT', 'NIFTY 50']);
+    expect(find('NSE:RELIANCEX2026')?.aliases).toEqual(['RELIANCE26NOVFUT']);
+    expect(find('NSE:NIFTY261109C25000')?.aliases).toEqual(['NIFTY26N0925000CE']);
   });
 });

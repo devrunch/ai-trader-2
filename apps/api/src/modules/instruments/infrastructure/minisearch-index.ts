@@ -120,7 +120,28 @@ function derivativeIds(snapshot: ReturnType<typeof createSnapshot>, query: Deriv
     for (const contract of snapshot.derivatives.get(derivative ? String(i.underlying ?? id) : id) ?? []) if (fits(contract)) ids.add(contract);
     if (derivative && fits(id)) ids.add(id);
   }
-  return [...ids];
+  return query.kind === 'option' && query.strike === undefined ? aroundTheMoney(snapshot, [...ids]) : [...ids];
+}
+
+/**
+ * Options asked without a strike: within each run of one underlying and expiry, nearest the middle strike first. Exchanges
+ * list strikes either side of the money, so the middle is about at the money without a live price.
+ */
+function aroundTheMoney(snapshot: ReturnType<typeof createSnapshot>, ids: string[]): string[] {
+  const runs: string[][] = [];
+  let runKey: string | undefined;
+  for (const id of ids) {
+    const i = snapshot.instruments.get(id);
+    const key = i?.type === 'option' ? `${String(i.underlying)}|${i.expiry ?? ''}` : id;
+    if (key !== runKey) { runs.push([]); runKey = key; }
+    runs.at(-1)?.push(id);
+  }
+  return runs.flatMap(run => {
+    const strikes = [...new Set(run.map(id => snapshot.instruments.get(id)?.strike ?? 0))].sort((a, b) => a - b);
+    const middle = strikes[Math.floor((strikes.length - 1) / 2)] ?? 0;
+    const strikeOf = (id: string) => snapshot.instruments.get(id)?.strike ?? 0;
+    return run.toSorted((a, b) => Math.abs(strikeOf(a) - middle) - Math.abs(strikeOf(b) - middle) || strikeOf(a) - strikeOf(b));
+  });
 }
 
 /** Derivative words first; a query that finds nothing is read again with glued and half-typed words split out. */
