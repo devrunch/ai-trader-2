@@ -139,3 +139,27 @@ it('exchange preference preserves other tickers relevance and prefers US listing
   index.rebuild([instrument('NSE:COPPER', { type: 'stock' }), instrument('MCX:COPPER', { type: 'commodity' })]);
   expect(search('copper').slice(0, 2)).toEqual(['MCX:COPPER', 'NSE:COPPER']);
 });
+// FR-SY-6: traders type "fut" or "futures" after the name, as on their broker's search.
+it('finds an index\'s futures for "nifty 50 fut", the continuous ones first, then each month by expiry', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  index.rebuild(kite.instruments);
+  const nifty = ['NSE:NIFTY1!', 'NSE:NIFTY2!', 'NSE:NIFTYX2026', 'NSE:NIFTYZ2026', 'NSE:NIFTYF2027'];
+  for (const q of ['nifty 50 fut', 'NIFTY FUT', 'nifty futures', 'nifty future', 'fut nifty']) expect(search(q).slice(0, 5)).toEqual(nifty);
+  expect(search('bank nifty fut').slice(0, 2)).toEqual(['NSE:BANKNIFTY1!', 'NSE:BANKNIFTY2!']);
+  expect(search('banknifty fut').slice(0, 2)).toEqual(['NSE:BANKNIFTY1!', 'NSE:BANKNIFTY2!']);
+});
+it('finds commodity futures for "gold fut" and leaves out spot gold and options', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  const metals = await new DerivSource().fetch(signal());
+  index.rebuild([...metals.instruments, ...kite.instruments]);
+  const gold = search('gold fut');
+  expect(gold.slice(0, 2)).toEqual(['MCX:GOLD1!', 'MCX:GOLD2!']);
+  expect(gold).not.toContain('OANDA:XAUUSD');
+  expect(search('nifty fut').every(id => id.endsWith('!') || /[FGHJKMNQUVXZ]\d{4}$/.test(id))).toBe(true);
+});
+it('lists continuous futures for "fut" alone, and leaves other searches as they were', async () => {
+  const kite = await new KiteSource(fixtureText, clock, silentSourceLogger).fetch(signal());
+  index.rebuild(kite.instruments);
+  expect(search('fut').slice(0, 2)).toEqual(['NSE:NIFTY1!', 'NSE:NIFTY2!']);
+  expect(search('nifty 50')[0]).toBe('NSE:NIFTY');
+});
