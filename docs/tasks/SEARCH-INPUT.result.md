@@ -10,3 +10,8 @@ Live check after HIST-TONES: "input" returned NSE:INFY put options. Nothing is n
 
 ## Deviations, versions, follow-ups
 None.
+
+## Also on this branch: chat card flake
+- Cause: four chat specs mocked `GET /agent/actions/:id` as always pending. The card query refetches (`staleTime: 0`), and under full `check:code` load that stale read landed after Apply and turned the card back to pending before the test looked for "applied". The real server returns the applied card.
+- Fix: those fake servers keep the card's state (`chat.spec.tsx` add-indicator, Pine and place-order; `chat-indicator-cards.spec.tsx` delete-alert), as the passing specs already did. No wait or timeout changed.
+- Removed the TODO row for the flake.
