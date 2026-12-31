@@ -1,7 +1,7 @@
 import { INDICATOR_COLORS, type IndicatorDefinition } from '@aitrader/contracts';
 import { Button } from '../../shared/ui/button';
 import { NumberField, Row, SelectField } from './fields';
-import { CUSTOM_COLOR, LINE_STYLES, MAX_PRECISION, PANE_CHOICES, allowedPlotTypes, defaultStyle, isCustomColor, type IndicatorStyle, type LevelStyle, type PaneChoice, type PlotStyle } from './style';
+import { CUSTOM_COLOR, DEFAULT_TONES, LINE_STYLES, MAX_PRECISION, PANE_CHOICES, TONE_LABELS, allowedPlotTypes, defaultStyle, isCustomColor, type IndicatorStyle, type LevelStyle, type PaneChoice, type PlotStyle } from './style';
 
 const CUSTOM = 'custom';
 const colorOptions = [...INDICATOR_COLORS.map(token => [token, token] as const), [CUSTOM, 'Custom'] as const];
@@ -21,7 +21,9 @@ export function StyleTab({ definition, style, chained, onChange }:
       if (!s) return null;
       return <Row key={plot.id} title={plot.title}>
         <input type="checkbox" aria-label={`${plot.title} visible`} checked={s.visible} onChange={event => { setPlot(plot.id, { visible: event.target.checked }); }} />
-        <ColorField label={`${plot.title} colour`} color={s.color} onChange={color => { setPlot(plot.id, { color }); }} />
+        {plot.colorBy
+          ? <ToneFields title={plot.title} labels={TONE_LABELS[plot.colorBy]} tones={DEFAULT_TONES[plot.colorBy].map((tone, n) => s.tones?.[n] ?? tone)} onChange={tones => { setPlot(plot.id, { tones }); }} />
+          : <ColorField label={`${plot.title} colour`} color={s.color} onChange={color => { setPlot(plot.id, { color }); }} />}
         <SelectField small label={`${plot.title} width`} value={String(s.lineWidth)} options={widthOptions} onChange={value => { setPlot(plot.id, { lineWidth: Number(value) }); }} />
         <SelectField small label={`${plot.title} line style`} value={s.lineStyle} options={lineStyleOptions} onChange={value => { setPlot(plot.id, { lineStyle: LINE_STYLES.find(l => l === value) ?? 'solid' }); }} />
         <SelectField small label={`${plot.title} plot type`} value={s.type} options={allowedPlotTypes(plot.kind).map(type => [type, type] as const)}
@@ -48,6 +50,14 @@ export function StyleTab({ definition, style, chained, onChange }:
     </Row>}
     <div className="pt-1"><Button type="button" variant="ghost" onClick={() => { onChange(defaultStyle(definition)); }}>Reset to defaults</Button></div>
   </div>;
+}
+
+/** A per-bar coloured histogram's colours, each named as on TradingView. */
+function ToneFields({ title, labels, tones, onChange }: { title: string; labels: readonly string[]; tones: string[]; onChange: (tones: string[]) => void }) {
+  return <>{labels.map((label, n) => <label key={label} className="flex items-center gap-1 text-xs text-muted-foreground">{label}
+    <input type="color" aria-label={`${title} ${label} colour`} value={tones[n] ?? CUSTOM_COLOR} className="h-8 w-8 rounded border bg-background"
+      onChange={event => { onChange(tones.map((tone, i) => (i === n ? event.target.value : tone))); }} />
+  </label>)}</>;
 }
 
 /** A theme colour token or a custom colour that stays as picked in either theme. */

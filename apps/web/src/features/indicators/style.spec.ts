@@ -23,6 +23,19 @@ describe('indicator style', () => {
     expect(resolveStyle(rsi, { ...saved, precision: 4 }).precision).toBe(4);
   });
 
+  it('starts MACD and AO histograms with TradingView\'s tones and keeps tones a user saved', () => {
+    const macd: IndicatorDefinition = { ...rsi, plots: [{ id: 'histogram', title: 'Histogram', kind: 'histogram', color: 'teal', lineWidth: 1, colorBy: 'signAndSlope' }], levels: [] };
+    const ao: IndicatorDefinition = { ...rsi, plots: [{ id: 'ao', title: 'AO', kind: 'histogram', color: 'green', lineWidth: 1, colorBy: 'slope' }], levels: [] };
+    expect(defaultPresentation(macd).style.plots.histogram?.tones).toEqual(['#26a69a', '#b2dfdb', '#ffcdd2', '#ff5252']);
+    expect(defaultPresentation(ao).style.plots.ao?.tones).toEqual(['#009688', '#f44336']);
+    expect(defaultPresentation(rsi).style.plots.rsi?.tones).toBeUndefined();
+    const saved = defaultPresentation(macd).style;
+    const histogram = saved.plots.histogram;
+    if (!histogram) throw new Error('no histogram');
+    expect(resolveStyle(macd, { ...saved, plots: { histogram: { ...histogram, tones: ['#000000', '#111111', '#222222', '#333333'] } } }).plots.histogram?.tones)
+      .toEqual(['#000000', '#111111', '#222222', '#333333']);
+  });
+
   it('limits the plot type to the plot\'s own series family', () => {
     expect(allowedPlotTypes('line')).toEqual(['line', 'step', 'circles']);
     expect(allowedPlotTypes('histogram')).toEqual(['histogram', 'columns']);

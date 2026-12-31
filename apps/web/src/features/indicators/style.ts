@@ -1,4 +1,4 @@
-import type { IndicatorDefinition, Interval } from '@aitrader/contracts';
+import type { IndicatorDefinition, IndicatorPlotDef, Interval } from '@aitrader/contracts';
 
 export const LINE_STYLES = ['solid', 'dashed', 'dotted'] as const;
 type LineStyle = (typeof LINE_STYLES)[number];
@@ -10,8 +10,16 @@ export const MAX_PRECISION = 8;
 export const CUSTOM_COLOR = '#787b86';
 export const isCustomColor = (color: string): boolean => color.startsWith('#');
 
-/** A colour is a theme token (INDICATOR_COLORS) or a custom `#rrggbb`. */
-export interface PlotStyle { visible: boolean; color: string; lineWidth: number; lineStyle: LineStyle; type: PlotType }
+type Coloring = NonNullable<IndicatorPlotDef['colorBy']>;
+/** TradingView's histogram colours, in the order its settings list them. */
+export const DEFAULT_TONES: Record<Coloring, readonly string[]> = { signAndSlope: ['#26a69a', '#b2dfdb', '#ffcdd2', '#ff5252'], slope: ['#009688', '#f44336'] };
+export const TONE_LABELS: Record<Coloring, readonly string[]> = { signAndSlope: ['Above Grow', 'Above Fall', 'Below Grow', 'Below Fall'], slope: ['Grow', 'Fall'] };
+
+/**
+ * A colour is a theme token (INDICATOR_COLORS) or a custom `#rrggbb`. `tones` are a per-bar coloured histogram's colours,
+ * in DEFAULT_TONES order.
+ */
+export interface PlotStyle { visible: boolean; color: string; lineWidth: number; lineStyle: LineStyle; type: PlotType; tones?: string[] }
 export interface LevelStyle { visible: boolean; color: string; value: number; lineStyle: LineStyle }
 export interface IndicatorStyle {
   plots: Record<string, PlotStyle>;
@@ -39,7 +47,8 @@ export function defaultVisibility(): IndicatorVisibility {
 /** The built-in's own look; the stored style is compared against this. */
 export function defaultStyle(definition: IndicatorDefinition): IndicatorStyle {
   return {
-    plots: Object.fromEntries(definition.plots.map(plot => [plot.id, { visible: true, color: plot.color, lineWidth: plot.lineWidth, lineStyle: 'solid', type: plot.kind }])),
+    plots: Object.fromEntries(definition.plots.map(plot => [plot.id, { visible: true, color: plot.color, lineWidth: plot.lineWidth, lineStyle: 'solid', type: plot.kind,
+      ...(plot.colorBy ? { tones: [...DEFAULT_TONES[plot.colorBy]] } : {}) }])),
     levels: Object.fromEntries(definition.levels.map(level => [level.id, { visible: true, color: 'gray', value: level.value, lineStyle: 'dashed' }])),
     precision: null,
     pane: 'parent',

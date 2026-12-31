@@ -1,5 +1,5 @@
 import type { IndicatorDefinition, IndicatorDrawing, IndicatorPlotDef, IndicatorResult, IndicatorUpdate } from '@aitrader/contracts';
-import { defaultStyle, isCustomColor, sameJson, type IndicatorStyle } from '../indicators';
+import { DEFAULT_TONES, defaultStyle, isCustomColor, sameJson, type IndicatorStyle } from '../indicators';
 import type { ChartLike, IndicatorSeriesLike, LevelLine, LinePoint, SeriesStyle } from './chart-adapter';
 
 interface Painted {
@@ -156,13 +156,13 @@ export class IndicatorLayer {
    */
   private tinted(item: Painted, plot: IndicatorPlotDef, data: LinePoint[]): LinePoint[] {
     const { colorBy } = plot;
-    const chosen = (item.style ?? defaultStyle(item.definition)).plots[plot.id]?.color;
-    if (chosen !== undefined && chosen !== plot.color) return data.map(point => 'color' in point ? linePoint(point.time, point.value) : point);
-    if (!colorBy) return data;
+    const style = (item.style ?? defaultStyle(item.definition)).plots[plot.id];
+    if (!colorBy) return style && style.color !== plot.color ? data.map(point => 'color' in point ? linePoint(point.time, point.value) : point) : data;
+    const tones = DEFAULT_TONES[colorBy].map((fallback, n) => this.paintColor(style?.tones?.[n] ?? fallback));
     let previous: number | undefined;
     return data.map(point => {
       if (!('value' in point)) { previous = undefined; return point; }
-      const color = this.color(barTone(colorBy, point.value, previous));
+      const color = tones[barTone(colorBy, point.value, previous)] ?? this.paintColor(plot.color);
       previous = point.value;
       return { ...point, color };
     });
@@ -208,12 +208,11 @@ function assignPanes(items: readonly Painted[]): number[] {
   return items.map(item => resolve(item, new Set()));
 }
 
-/** TradingView's MACD: above zero strong when rising, faded when falling; below zero faded when rising, strong when falling. AO: green when it rose. */
-function barTone(colorBy: NonNullable<IndicatorPlotDef['colorBy']>, value: number, previous: number | undefined): string {
+/** Which tone, in DEFAULT_TONES order: MACD above/below zero by rising or not (TradingView's grow and fall); AO grows when it rose. */
+function barTone(colorBy: NonNullable<IndicatorPlotDef['colorBy']>, value: number, previous: number | undefined): number {
   const rose = previous !== undefined && previous < value;
-  if (colorBy === 'slope') return previous === undefined || rose ? 'hist-up' : 'hist-down';
-  if (value >= 0) return rose ? 'hist-up' : 'hist-up-faded';
-  return rose ? 'hist-down-faded' : 'hist-down';
+  if (colorBy === 'slope') return previous === undefined || rose ? 0 : 1;
+  return (value >= 0 ? 0 : 2) + (rose ? 0 : 1);
 }
 
 function points(result: IndicatorResult, plotId: string | undefined): LinePoint[] {
