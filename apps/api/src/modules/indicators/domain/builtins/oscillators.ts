@@ -28,7 +28,7 @@ export const MACD = defineBuiltin({
     { id: 'oscillatorMaType', title: 'Oscillator MA Type', type: 'string', default: 'EMA', options: maTypes },
     { id: 'signalMaType', title: 'Signal Line MA Type', type: 'string', default: 'EMA', options: maTypes },
   ],
-  plots: [{ id: 'histogram', title: 'Histogram', kind: 'histogram', color: 'teal', lineWidth: 1 }, line('macd', 'MACD', 'blue'), line('signal', 'Signal', 'orange')],
+  plots: [{ id: 'histogram', title: 'Histogram', kind: 'histogram', color: 'teal', lineWidth: 1, colorBy: 'signAndSlope' }, line('macd', 'MACD', 'blue'), line('signal', 'Signal', 'orange')],
   levels: [{ id: 'zero', title: 'Zero Line', value: 0 }],
   warmup: values => {
     const slow = Math.max(numberInput(values, 'fastLength'), numberInput(values, 'slowLength'));

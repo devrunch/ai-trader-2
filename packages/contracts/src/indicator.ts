@@ -21,8 +21,12 @@ export const IndicatorInputDefSchema = z.discriminatedUnion('type', [
 ]);
 export type IndicatorInputDef = z.infer<typeof IndicatorInputDefSchema>;
 
+/** Per-bar histogram colours, as TradingView draws them: `signAndSlope` (MACD) by sign and direction, `slope` (AO) by direction alone. */
+export const HISTOGRAM_COLORINGS = ['signAndSlope', 'slope'] as const;
+
 export const IndicatorPlotDefSchema = z.strictObject({
   id, title: z.string().min(1).max(80), kind: z.enum(PLOT_KINDS), color: z.enum(INDICATOR_COLORS), lineWidth: z.number().int().min(1).max(4),
+  colorBy: z.enum(HISTOGRAM_COLORINGS).optional(),
 });
 export type IndicatorPlotDef = z.infer<typeof IndicatorPlotDefSchema>;
 

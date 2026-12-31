@@ -1,4 +1,4 @@
-import type { IndicatorDefinition, IndicatorDrawing, IndicatorResult, IndicatorUpdate } from '@aitrader/contracts';
+import type { IndicatorDefinition, IndicatorDrawing, IndicatorPlotDef, IndicatorResult, IndicatorUpdate } from '@aitrader/contracts';
 import { defaultStyle, isCustomColor, sameJson, type IndicatorStyle } from '../indicators';
 import type { ChartLike, IndicatorSeriesLike, LevelLine, LinePoint, SeriesStyle } from './chart-adapter';
 
@@ -46,7 +46,7 @@ export class IndicatorLayer {
       if (item.result !== before.result) {
         entry.drawings = item.result.drawings ?? [];
         entry.data = item.definition.plots.map(plot => points(item.result, plot.id));
-        entry.series.forEach((series, p) => { series.setData(bridged(this.visible(entry.data[p] ?? []), item.definition.plots[p]?.kind)); });
+        entry.series.forEach((_, p) => { this.send(entry, p); });
       }
       if (!sameJson(item.style, before.style) || item.hidden !== before.hidden) this.restyle(entry);
       if (item.result !== before.result || item.hidden !== before.hidden) this.draw(entry);
@@ -66,18 +66,19 @@ export class IndicatorLayer {
       if (!series || !data) return;
       const time = point.barTime / 1000;
       if (this.cutoff !== null && time > this.cutoff) return;
-      const next: LinePoint = value === null || value === undefined ? { time } : { time, value };
       const last = data.at(-1);
       // An offset plot can report a time before the series' last point; the chart only accepts the last or a newer one.
       if (last && time < last.time) return;
       const replaced = last?.time === time;
+      const before = replaced ? data.at(-2) : last;
+      const next: LinePoint = value === null || value === undefined ? { time } : { time, value };
       const wasNull = replaced ? !('value' in last) : undefined;
       const isNull = !('value' in next);
       const shapeChanged = isNull ? wasNull !== true && (replaced || last !== undefined) : wasNull === true;
       if (replaced) data[data.length - 1] = next; else data.push(next);
       // A change in where the nulls fall moves the invisible bridge to another, older point, which only a full repaint can reach.
       if (shapeChanged && BREAKS_ON_NULL.has(plot.kind)) series.setData(bridged(data, plot.kind));
-      else series.update(next);
+      else series.update(this.tinted(entry.item, plot, [...(before ? [before] : []), next]).at(-1) ?? next);
     });
   }
 
@@ -85,7 +86,7 @@ export class IndicatorLayer {
   clip(time: number | null): void {
     this.cutoff = time === null ? null : time / 1000;
     for (const entry of this.painted) {
-      entry.series.forEach((series, p) => { series.setData(bridged(this.visible(entry.data[p] ?? []), entry.item.definition.plots[p]?.kind)); });
+      entry.series.forEach((_, p) => { this.send(entry, p); });
       this.draw(entry);
     }
   }
@@ -112,13 +113,10 @@ export class IndicatorLayer {
 
   private paint(item: Painted, pane: number, drawings: readonly IndicatorDrawing[]): Entry {
     const data = item.definition.plots.map(plot => points(item.result, plot.id));
-    const series = item.definition.plots.map((plot, p) => {
-      // Names belong in the legend; the price axis shows values only.
-      const handle = this.chart.addIndicatorSeries({ kind: plot.kind, pane, title: '', ...this.seriesStyle(item, plot.id) });
-      handle.setData(bridged(this.visible(data[p] ?? []), plot.kind));
-      return handle;
-    });
+    // Names belong in the legend; the price axis shows values only.
+    const series = item.definition.plots.map(plot => this.chart.addIndicatorSeries({ kind: plot.kind, pane, title: '', ...this.seriesStyle(item, plot.id) }));
     const entry: Entry = { item, pane, series, data, drawings, lines: [] };
+    series.forEach((_, p) => { this.send(entry, p); });
     this.setLevels(entry);
     this.draw(entry);
     return entry;
@@ -137,9 +135,33 @@ export class IndicatorLayer {
     });
   }
 
-  private restyle(entry: { item: Painted; series: IndicatorSeriesLike[] }): void {
-    entry.item.definition.plots.forEach((plot, i) => { entry.series[i]?.applyStyle(this.seriesStyle(entry.item, plot.id)); });
+  private restyle(entry: Entry): void {
+    entry.item.definition.plots.forEach((plot, i) => {
+      entry.series[i]?.applyStyle(this.seriesStyle(entry.item, plot.id));
+      // Picking a colour of one's own turns the per-bar colours off, and resetting turns them on.
+      if (plot.colorBy) this.send(entry, i);
+    });
     this.setLevels(entry);
+  }
+
+  private send(entry: Entry, p: number): void {
+    const plot = entry.item.definition.plots[p];
+    if (!plot) return;
+    entry.series[p]?.setData(bridged(this.tinted(entry.item, plot, this.visible(entry.data[p] ?? [])), plot.kind));
+  }
+
+  /** Per-bar colours while the plot keeps its built-in colour; each bar compares with the one before, and a gap starts afresh. */
+  private tinted(item: Painted, plot: IndicatorPlotDef, data: LinePoint[]): LinePoint[] {
+    const { colorBy } = plot;
+    const chosen = (item.style ?? defaultStyle(item.definition)).plots[plot.id]?.color;
+    if (!colorBy || (chosen !== undefined && chosen !== plot.color)) return data;
+    let previous: number | undefined;
+    return data.map(point => {
+      if (!('value' in point)) { previous = undefined; return point; }
+      const color = this.color(barTone(colorBy, point.value, previous));
+      previous = point.value;
+      return { ...point, color };
+    });
   }
 
   private seriesStyle(item: Painted, plotId: string): SeriesStyle {
@@ -180,6 +202,14 @@ function assignPanes(items: readonly Painted[]): number[] {
     return pane;
   };
   return items.map(item => resolve(item, new Set()));
+}
+
+/** TradingView's MACD: above zero strong when rising, faded when falling; below zero faded when rising, strong when falling. AO: green when it rose. */
+function barTone(colorBy: NonNullable<IndicatorPlotDef['colorBy']>, value: number, previous: number | undefined): string {
+  const rose = previous !== undefined && previous < value;
+  if (colorBy === 'slope') return previous === undefined || rose ? 'hist-up' : 'hist-down';
+  if (value >= 0) return rose ? 'hist-up' : 'hist-up-faded';
+  return rose ? 'hist-down-faded' : 'hist-down';
 }
 
 function points(result: IndicatorResult, plotId: string | undefined): LinePoint[] {

@@ -246,4 +246,56 @@ describe('IndicatorLayer drawings', () => {
     expect(created[4]?.series.remove).toHaveBeenCalled();
     expect(created).toHaveLength(5);
   });
+
+  // As TradingView colours them: above zero strong when rising, faded when falling; below zero faded when rising, strong when falling.
+  const coloured = (colorBy: 'signAndSlope' | 'slope', values: (number | null)[]): { definition: IndicatorDefinition; result: IndicatorResult } => ({
+    definition: { ...definition('macd', false, ['histogram']), plots: [{ id: 'histogram', title: 'Histogram', kind: 'histogram', color: 'teal', lineWidth: 1, colorBy }] },
+    result: { ...result({ histogram: values }), times: values.map((_, i) => (i + 1) * 60_000) },
+  });
+
+  it('colours a MACD histogram by its sign and whether it rose, starting again after a gap', () => {
+    const { chart, created } = fakeChart();
+    const layer = new IndicatorLayer(chart, token => `css(${token})`, tone => tone);
+    layer.set([{ key: 'm', ...coloured('signAndSlope', [1, 2, 1, -1, -2, -1, -1, null, -3, 4]) }]);
+    expect(created[0]?.series.setData).toHaveBeenCalledWith([
+      { time: 60, value: 1, color: 'css(hist-up-faded)' }, { time: 120, value: 2, color: 'css(hist-up)' },
+      { time: 180, value: 1, color: 'css(hist-up-faded)' }, { time: 240, value: -1, color: 'css(hist-down)' },
+      { time: 300, value: -2, color: 'css(hist-down)' }, { time: 360, value: -1, color: 'css(hist-down-faded)' },
+      { time: 420, value: -1, color: 'css(hist-down)' }, { time: 480 },
+      { time: 540, value: -3, color: 'css(hist-down)' }, { time: 600, value: 4, color: 'css(hist-up)' },
+    ]);
+  });
+
+  it('colours an Awesome Oscillator green when it rose and red when it did not', () => {
+    const { chart, created } = fakeChart();
+    const layer = new IndicatorLayer(chart, token => `css(${token})`, tone => tone);
+    layer.set([{ key: 'ao', ...coloured('slope', [1, 2, 2, -1]) }]);
+    expect(created[0]?.series.setData).toHaveBeenCalledWith([
+      { time: 60, value: 1, color: 'css(hist-up)' }, { time: 120, value: 2, color: 'css(hist-up)' },
+      { time: 180, value: 2, color: 'css(hist-down)' }, { time: 240, value: -1, color: 'css(hist-down)' },
+    ]);
+  });
+
+  it('draws the histogram in one colour once the user picks a colour of their own, and colours it again when they reset', () => {
+    const { chart, created } = fakeChart();
+    const layer = new IndicatorLayer(chart, token => `css(${token})`, tone => tone);
+    const item = { key: 'm', ...coloured('signAndSlope', [1, -1]) };
+    const base = defaultStyle(item.definition);
+    const own = { ...base, plots: Object.fromEntries(Object.entries(base.plots).map(([id, plot]) => [id, { ...plot, color: '#123456' }])) };
+    layer.set([{ ...item, style: own }]);
+    expect(created[0]?.series.setData).toHaveBeenLastCalledWith([{ time: 60, value: 1 }, { time: 120, value: -1 }]);
+    layer.set([{ ...item, style: defaultStyle(item.definition) }]);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.series.setData).toHaveBeenLastCalledWith([{ time: 60, value: 1, color: 'css(hist-up-faded)' }, { time: 120, value: -1, color: 'css(hist-down)' }]);
+  });
+
+  it('colours a live histogram point from the point before it, also when the newest bar is replaced', () => {
+    const { chart, created } = fakeChart();
+    const layer = new IndicatorLayer(chart, token => `css(${token})`, tone => tone);
+    layer.set([{ key: 'm', ...coloured('signAndSlope', [1, 2]) }]);
+    layer.update('m', { barTime: 180_000, values: { histogram: 3 } });
+    expect(created[0]?.series.update).toHaveBeenLastCalledWith({ time: 180, value: 3, color: 'css(hist-up)' });
+    layer.update('m', { barTime: 180_000, values: { histogram: 1.5 } });
+    expect(created[0]?.series.update).toHaveBeenLastCalledWith({ time: 180, value: 1.5, color: 'css(hist-up-faded)' });
+  });
 });
