@@ -28,6 +28,8 @@ describe('FR-SY-1/2/3/5, R-11 Kite mapping', () => {
     }
     expect(instrument('BSE:SENSEX')).toMatchObject({ type: 'index', aliases: [] });
     const row = required(rows[0]);
+    expect(mapKiteRows([{ ...row, name: 'BSE INDEX BANKEX', tradingsymbol: 'BANKEX', exchange: 'BSE' }], '2026-11-09').instruments[0])
+      .toMatchObject({ ticker: 'BANKEX', aliases: ['BSE INDEX BANKEX'] });
     expect(mapKiteRows([{ ...row, name: 'NIFTY S&P', tradingsymbol: 'NIFTY S&P' }], '2026-11-09').instruments[0]?.ticker).toBe('NIFTYS&P');
   });
   it('maps NFO futures with month codes', () => {

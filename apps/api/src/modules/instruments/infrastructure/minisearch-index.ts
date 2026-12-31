@@ -83,8 +83,8 @@ function rankedIds(snapshot: ReturnType<typeof createSnapshot>, raw: string, q: 
       prefix: i.ticker.toLowerCase().startsWith(q) ? i.ticker.length : Infinity,
       active: active(i), exchange: exchangeRank(i), rank: rank(i) });
   }
-  candidates.sort((a, b) => a.priority - b.priority || Number(a.popular === popular.length) - Number(b.popular === popular.length)
-    || a.exact - b.exact || Number(a.prefix === Infinity) - Number(b.prefix === Infinity)
+  candidates.sort((a, b) => a.priority - b.priority || a.exact - b.exact
+    || Number(a.popular === popular.length) - Number(b.popular === popular.length) || Number(a.prefix === Infinity) - Number(b.prefix === Infinity)
     || a.popular - b.popular || a.prefix - b.prefix
     || a.active - b.active || a.rank - b.rank
     || b.score - a.score || a.i.ticker.length - b.i.ticker.length || compareId(a.id, b.id));
@@ -144,14 +144,23 @@ function aroundTheMoney(snapshot: ReturnType<typeof createSnapshot>, ids: string
   });
 }
 
+/** "nifty50" names NIFTY 50: the ticker, an alias or the description with its spaces taken out. */
+function namedAs(snapshot: ReturnType<typeof createSnapshot>, id: string, q: string): boolean {
+  const i = snapshot.instruments.get(id);
+  const compact = (text: string) => text.replaceAll(' ', '').toLowerCase();
+  const wanted = compact(q);
+  return i !== undefined && [i.ticker, i.description, ...i.aliases].some(name => compact(name) === wanted);
+}
+
 /** Derivative words first; a query that finds nothing is read again with glued and half-typed words split out. */
 function queryIds(snapshot: ReturnType<typeof createSnapshot>, raw: string, q: string): string[] {
   const asked = parseDerivativeQuery(raw) ?? (asksGlued(raw) ? parseDerivativeQuery(splitGlued(raw)) : null);
   const found = asked ? derivativeIds(snapshot, asked) : [];
   if (found.length > 0) return found;
   const plain = rankedIds(snapshot, raw, q);
-  if (plain.length > 0) return plain;
   const split = splitGlued(raw);
+  const named = split === raw.trim() ? [] : rankedIds(snapshot, split, split.toLowerCase()).filter(id => namedAs(snapshot, id, q));
+  if (named.length > 0 || plain.length > 0) return [...new Set([...named, ...plain])];
   const retry = parseDerivativeQuery(split, true);
   const again = retry ? derivativeIds(snapshot, retry) : [];
   if (again.length > 0 || split === raw.trim()) return again;
